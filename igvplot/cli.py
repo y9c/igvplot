@@ -134,10 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
         description="IGV-style BAM read pileup, coverage and gene-feature "
         "plots in matplotlib (dna_features_viewer for the gene track).",
     )
-    p.add_argument("bam", help="Sorted, indexed BAM/CRAM file")
+    p.add_argument("bam", nargs="?", default=None, help="Sorted, indexed BAM/CRAM file (optional with --config)")
     p.add_argument("region", nargs="?", default=None,
                    help="Region, e.g. 'chr1:1,000-2,000' (1-based inclusive) or 'chr1:1000' (centered, with --window)")
     p.add_argument("-o", "--out", default=None, help="Output image path (e.g. locus.png)")
+    p.add_argument("--config", default=None, help="Declarative .toml or .json track configuration file")
     p.add_argument("--vcf", default=None, help="VCF of sites: batch-plot one centered figure per variant")
     p.add_argument("--bed", default=None, help="BED of sites: batch-plot one centered figure per variant")
     p.add_argument("--window", type=int, default=100, help="Flanking window for centered variant plots")
@@ -263,6 +264,30 @@ def main(argv=None) -> int:
         from .plot import set_font_size
 
         set_font_size(args.font_size)
+
+    # --- declarative TOML / JSON config mode -----------------------------
+    if args.config:
+        from .config import from_config
+
+        try:
+            view = from_config(args.config)
+            if args.theme:
+                view.set_theme(args.theme)
+            if args.out:
+                view.savefig(args.out, dpi=args.dpi)
+                print(f"wrote {args.out}")
+            else:
+                view.show()
+            return 0
+        except Exception as exc:
+            print(f"igvplot error: {exc}", file=sys.stderr)
+            return 1
+
+    if not args.bam:
+        print("igvplot: a BAM/CRAM path (or --config) is required", file=sys.stderr)
+        build_parser().print_help()
+        return 2
+
     out_fmt = args.out_format or "png"
 
     # --- variant / region batch mode -------------------------------------

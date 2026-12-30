@@ -93,7 +93,13 @@ Each returns `self` for chaining; call order = top-to-bottom stack order.
 | `add_methylation(positions=None, beta=None, coverage=None, series=None, smooth=True, bandwidth=None, show_points=True, fill_under=True, ylabel="methylation", weight=1.5)` | single- or multi-sample WGBS/Nanopore CpG beta curves with Gaussian kernel smoothing |
 | `add_cnv(segments, bin_positions=None, bin_values=None, gain_threshold=0.25, loss_threshold=-0.25, ylabel="log2(CN)", ylim=None, weight=1.4)` | CNV log2-ratio bin scatter and coloured gain/loss/neutral segments |
 | `add_conservation(scores, pos_color="#2a9d8f", neg_color="#e07a5f", ylabel="PhyloP", ymax=None, ymin=None, weight=1.1)` | bidirectional evolutionary conservation (conserved > 0 above, accelerated < 0 below) |
-| `add_domains(domains, ylabel="elements", weight=0.85)` | auto-packed protein domain / cis-regulatory element capsules with luminance-aware labels |
+| `add_domains(domains, ylabel="elements", weight=0.85)` | auto-packed translucent editorial domain / cCRE capsules with theme-matched ink |
+| `add_baf(positions, baf, het_color=None, shift_color=None, het_band=0.15, ylabel="BAF", weight=1.2)` | B-allele frequency (0–1) scatter with heterozygous band & LOH shift accent |
+| `add_coverage_diff(bam_a=None, bam_b=None, depths_a=None, depths_b=None, normalize=False, labels=None, ylabel="Δdepth", weight=1.3)` | bidirectional differential coverage (`A - B`) with optional mean-depth normalisation |
+
+### Multi-panel & Declarative Configs
+- `igvplot.compose(views, ncols=2, figsize=None, dpi=130, title=None, theme=None, panel_labels=True)` → `MultiPanel` with `.render()`, `.savefig()`, `.savefig_all()`.
+- `igvplot.from_config("locus.toml")` (or `.json`) → `GenomeView`; also available via `igvplot --config locus.toml -o out.png`.
 
 ### Hi-C / domains / markers
 | Method | Notes |

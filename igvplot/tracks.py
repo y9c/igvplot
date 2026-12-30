@@ -36,6 +36,8 @@ __all__ = [
     "draw_cnv_track",
     "draw_conservation_track",
     "draw_domains_track",
+    "draw_baf_track",
+    "draw_coverage_diff_track",
 ]
 
 
@@ -120,7 +122,7 @@ def draw_ideogram_track(
     ax.add_patch(p_box)
     ax.add_patch(q_box)
 
-    # Centromere hourglass connector
+    # Centromere hourglass connector (neutral tone so the red viewport box owns focus)
     if c1 > c0:
         cmid = (c0 + c1) / 2.0
         cen_poly = mpatches.Polygon(
@@ -133,10 +135,10 @@ def draw_ideogram_track(
                 (c0, h * 0.85),
             ],
             closed=True,
-            facecolor=t.ideogram_highlight,
+            facecolor=t.ideogram_centromere,
             edgecolor=t.ideogram_border,
-            linewidth=0.6,
-            alpha=0.55,
+            linewidth=0.7,
+            alpha=0.9,
             zorder=3,
         )
         ax.add_patch(cen_poly)
@@ -214,7 +216,7 @@ def draw_heatmap_track(
     matrix,
     region: Region,
     row_labels: Optional[Sequence[str]] = None,
-    cmap: str = "viridis",
+    cmap: Optional[str] = None,
     vmin: Optional[float] = None,
     vmax: Optional[float] = None,
     ylabel: str = "",
@@ -224,6 +226,7 @@ def draw_heatmap_track(
 ) -> None:
     """Draw an ``(n_rows, n_bins)`` genomic signal heatmap aligned to ``region``."""
     t = get_theme(theme)
+    eff_cmap = cmap or t.heatmap_cmap
     mat = np.asarray(matrix, dtype=float)
     if mat.ndim != 2 or mat.shape[0] == 0 or mat.shape[1] == 0:
         raise ValueError(f"add_heatmap expects a non-empty 2-D array, got shape {mat.shape}")
@@ -237,7 +240,7 @@ def draw_heatmap_track(
     im = ax.imshow(
         mat,
         aspect="auto",
-        cmap=cmap,
+        cmap=eff_cmap,
         vmin=lo,
         vmax=hi,
         interpolation=interpolation,
@@ -387,20 +390,11 @@ def draw_lollipop_track(
 # --------------------------------------------------------------------------- #
 # 4. Regional Association / Manhattan (LocusZoom-style) Track
 # --------------------------------------------------------------------------- #
-_LD_BINS = (
-    (0.8, "#e5484d"),  # r^2 >= 0.8 (strong LD)
-    (0.6, "#f39c12"),  # 0.6 - 0.8
-    (0.4, "#2a9d8f"),  # 0.4 - 0.6
-    (0.2, "#60a5fa"),  # 0.2 - 0.4
-    (0.0, "#94a3b8"),  # < 0.2
-)
-
-
-def _ld_color(r2: float) -> str:
-    for cut, col in _LD_BINS:
+def _ld_color(r2: float, ld_bins: Tuple[Tuple[float, str], ...]) -> str:
+    for cut, col in ld_bins:
         if r2 >= cut:
             return col
-    return _LD_BINS[-1][1]
+    return ld_bins[-1][1]
 
 
 def draw_manhattan_track(
@@ -420,6 +414,7 @@ def draw_manhattan_track(
 ) -> None:
     """Draw a LocusZoom-style regional association scatter track."""
     t = get_theme(theme)
+    ld_bins = t.ld_bins
     pos_arr = np.asarray(positions, dtype=float)
     val_arr = np.asarray(values, dtype=float)
     if pos_arr.shape != val_arr.shape:
@@ -440,9 +435,9 @@ def draw_manhattan_track(
         return
 
     if ld_arr is not None:
-        colors = [_ld_color(float(r2)) for r2 in ld_arr]
+        colors = [_ld_color(float(r2), ld_bins) for r2 in ld_arr]
     else:
-        colors = [color or t.coverage] * px.size
+        colors = [color or t.primary] * px.size
 
     # Identify lead variant (explicit or highest y)
     if lead_pos is not None:
@@ -456,24 +451,24 @@ def draw_manhattan_track(
         ax.scatter(
             px[non_lead],
             py[non_lead],
-            s=24,
+            s=28,
             c=[colors[i] for i in range(px.size) if non_lead[i]],
             edgecolors=t.facecolor,
-            linewidths=0.45,
-            alpha=0.9,
+            linewidths=0.5,
+            alpha=0.88,
             zorder=3,
         )
 
-    # Lead SNP diamond marker
-    lead_color = "#7c3aed" if ld_arr is not None else (t.accent)
+    # Lead SNP diamond marker (harmonised plum token)
+    lead_color = t.plum if ld_arr is not None else t.accent
     ax.scatter(
         [px[lead_idx]],
         [py[lead_idx]],
-        s=68,
+        s=74,
         marker="D",
         c=[lead_color],
         edgecolors=t.facecolor,
-        linewidths=0.9,
+        linewidths=1.0,
         zorder=5,
     )
     if lead_label:
@@ -486,7 +481,7 @@ def draw_manhattan_track(
             fontsize=_fs(8.0),
             color=lead_color,
             weight="bold",
-            path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground=t.halo)],
+            path_effects=[mpatheffects.withStroke(linewidth=2.2, foreground=t.halo)],
             zorder=6,
         )
 
@@ -495,16 +490,16 @@ def draw_manhattan_track(
             float(threshold),
             color=t.accent,
             ls=(0, (3, 2)),
-            lw=0.9,
-            alpha=0.75,
+            lw=0.85,
+            alpha=0.65,
             zorder=2,
         )
 
-    # Compact LD legend when LD colouring is active
+    # Compact LD legend harmonised to theme
     if ld_arr is not None:
         ld_handles = [
             mpatches.Patch(facecolor=col, edgecolor="none", label=f"≥{cut:.1f}" if cut > 0 else "<0.2")
-            for cut, col in _LD_BINS
+            for cut, col in ld_bins
         ]
         leg = ax.legend(
             handles=ld_handles,
@@ -516,7 +511,7 @@ def draw_manhattan_track(
             frameon=True,
             facecolor=t.badge_bg,
             edgecolor=t.spine,
-            framealpha=0.88,
+            framealpha=0.90,
             handlelength=0.8,
             handletextpad=0.3,
             columnspacing=0.6,
@@ -524,7 +519,7 @@ def draw_manhattan_track(
         leg.get_frame().set_linewidth(0.5)
         leg.get_title().set_color(t.text_soft)
 
-    top = float(ymax) if ymax is not None else max(float(py.max()), float(threshold or 0.0), 1.0) * 1.18
+    top = float(ymax) if ymax is not None else max(float(py.max()), float(threshold or 0.0), 1.0) * 1.22
     ax.set_xlim(region.start, region.end)
     ax.set_ylim(0.0, top)
     ax.set_yticks([])
@@ -638,7 +633,6 @@ def draw_transcripts_track(
     """
     t = get_theme(theme)
     c_cds = cds_color or t.transcript_cds
-    c_utr = utr_color or t.transcript_utr
     c_int = intron_color or t.transcript_intron
 
     visible = []
@@ -661,6 +655,7 @@ def draw_transcripts_track(
     cds_patches: List[mpatches.Rectangle] = []
     cds_colors: List[str] = []
     utr_patches: List[mpatches.Rectangle] = []
+    utr_colors: List = []
     intron_segs: List[List[Tuple[float, float]]] = []
     arrow_fwd_x, arrow_fwd_y = [], []
     arrow_rev_x, arrow_rev_y = [], []
@@ -673,6 +668,7 @@ def draw_transcripts_track(
         strand_raw = tx.get("strand", 1)
         strand = 1 if strand_raw in (1, "+", "forward") else (-1 if strand_raw in (-1, "-", "reverse") else 0)
         tx_cds_col = tx.get("color") or c_cds
+        tx_utr_col = utr_color or mcolors.to_rgba(tx_cds_col, 0.42)
         cds_span = tx.get("cds")
 
         # Intron backbone + directional chevrons across introns
@@ -693,7 +689,7 @@ def draw_transcripts_track(
                     arrow_rev_x.extend(xs_arr.tolist())
                     arrow_rev_y.extend([row] * len(xs_arr))
 
-        # Exons split into CDS (full height) and UTR (half height)
+        # Exons split into CDS (full height) and UTR (half height, soft tint of CDS)
         for es, ee in exons:
             cs = max(es, region.start)
             ce = min(ee, region.end)
@@ -704,27 +700,26 @@ def draw_transcripts_track(
                 cds_colors.append(tx_cds_col)
             else:
                 cds_s, cds_e = int(cds_span[0]), int(cds_span[1])
-                # Left UTR
                 if cs < cds_s:
                     u_end = min(ce, cds_s)
                     if u_end > cs:
                         utr_patches.append(
                             mpatches.Rectangle((cs, row - utr_half), u_end - cs, 2 * utr_half)
                         )
-                # CDS overlap
+                        utr_colors.append(tx_utr_col)
                 ov_s, ov_e = max(cs, cds_s), min(ce, cds_e)
                 if ov_e > ov_s:
                     cds_patches.append(
                         mpatches.Rectangle((ov_s, row - cds_half), ov_e - ov_s, 2 * cds_half)
                     )
                     cds_colors.append(tx_cds_col)
-                # Right UTR
                 if ce > cds_e:
                     u_start = max(cs, cds_e)
                     if ce > u_start:
                         utr_patches.append(
                             mpatches.Rectangle((u_start, row - utr_half), ce - u_start, 2 * utr_half)
                         )
+                        utr_colors.append(tx_utr_col)
 
         if show_labels and tx.get("name"):
             ax.text(
@@ -741,16 +736,16 @@ def draw_transcripts_track(
 
     if intron_segs:
         ax.add_collection(
-            mcollections.LineCollection(intron_segs, colors=c_int, linewidths=1.1, zorder=1)
+            mcollections.LineCollection(intron_segs, colors=c_int, linewidths=1.0, zorder=1)
         )
     if arrow_fwd_x:
-        ax.plot(arrow_fwd_x, arrow_fwd_y, ls="none", marker=">", ms=3.5, color=c_int, zorder=2)
+        ax.plot(arrow_fwd_x, arrow_fwd_y, ls="none", marker=">", ms=3.2, color=c_int, zorder=2)
     if arrow_rev_x:
-        ax.plot(arrow_rev_x, arrow_rev_y, ls="none", marker="<", ms=3.5, color=c_int, zorder=2)
+        ax.plot(arrow_rev_x, arrow_rev_y, ls="none", marker="<", ms=3.2, color=c_int, zorder=2)
     if utr_patches:
         ax.add_collection(
             mcollections.PatchCollection(
-                utr_patches, facecolor=c_utr, edgecolor=t.facecolor, linewidth=0.35, zorder=3
+                utr_patches, facecolors=utr_colors, edgecolor=t.facecolor, linewidth=0.35, zorder=3
             )
         )
     if cds_patches:
@@ -896,9 +891,9 @@ def draw_cnv_track(
     bin_values: Optional[Sequence[float]] = None,
     gain_threshold: float = 0.25,
     loss_threshold: float = -0.25,
-    gain_color: str = "#e5484d",
-    loss_color: str = "#3b82f6",
-    neutral_color: str = "#64748b",
+    gain_color: Optional[str] = None,
+    loss_color: Optional[str] = None,
+    neutral_color: Optional[str] = None,
     ylabel: str = "log2(CN)",
     ylim: Optional[Tuple[float, float]] = None,
     theme: Optional[Theme] = None,
@@ -906,6 +901,9 @@ def draw_cnv_track(
     """Draw a CNV log2-ratio track with optional bin scatter and coloured
     gain / loss / neutral horizontal segments."""
     t = get_theme(theme)
+    c_gain = gain_color or t.gain
+    c_loss = loss_color or t.loss
+    c_neut = neutral_color or t.neutral
     all_vals: List[float] = [0.0]
 
     if bin_positions is not None and bin_values is not None:
@@ -915,10 +913,10 @@ def draw_cnv_track(
         if mask.any():
             px, py = bp[mask] + 0.5, bv[mask]
             cols = [
-                gain_color if v >= gain_threshold else (loss_color if v <= loss_threshold else neutral_color)
+                c_gain if v >= gain_threshold else (c_loss if v <= loss_threshold else c_neut)
                 for v in py
             ]
-            ax.scatter(px, py, s=11, c=cols, alpha=0.35, edgecolors="none", zorder=2)
+            ax.scatter(px, py, s=11, c=cols, alpha=0.28, edgecolors="none", zorder=2)
             all_vals.extend([float(py.min()), float(py.max())])
 
     ax.axhline(0.0, color=t.spine, ls=(0, (3, 2)), lw=0.9, zorder=1)
@@ -928,15 +926,15 @@ def draw_cnv_track(
         cs, ce = max(s, region.start), min(e, region.end)
         if ce <= cs:
             continue
-        col = gain_color if val >= gain_threshold else (loss_color if val <= loss_threshold else neutral_color)
-        ax.plot([cs, ce], [val, val], color=col, lw=3.0, solid_capstyle="butt", zorder=4)
+        col = c_gain if val >= gain_threshold else (c_loss if val <= loss_threshold else c_neut)
+        ax.plot([cs, ce], [val, val], color=col, lw=2.6, solid_capstyle="butt", zorder=4)
         ax.fill_between([cs, ce], [0.0, 0.0], [val, val], color=col, alpha=0.14, lw=0, zorder=2)
         all_vals.append(val)
 
     if ylim is not None:
         lo, hi = float(ylim[0]), float(ylim[1])
     else:
-        lim = max(max(abs(v) for v in all_vals), 0.8) * 1.18
+        lim = max(max(abs(v) for v in all_vals), 0.8) * 1.32
         lo, hi = -lim, lim
 
     ax.set_xlim(region.start, region.end)
@@ -953,16 +951,18 @@ def draw_conservation_track(
     ax,
     scores: Sequence[float],
     region: Region,
-    pos_color: str = "#2a9d8f",
-    neg_color: str = "#e07a5f",
+    pos_color: Optional[str] = None,
+    neg_color: Optional[str] = None,
     ylabel: str = "PhyloP",
     ymax: Optional[float] = None,
     ymin: Optional[float] = None,
     theme: Optional[Theme] = None,
 ) -> None:
     """Draw a bidirectional conservation track (conserved > 0 above baseline,
-    accelerated < 0 below baseline)."""
+    accelerated < 0 below baseline) with translucent fill and crisp outline."""
     t = get_theme(theme)
+    c_pos = pos_color or t.conserved
+    c_neg = neg_color or t.accelerated
     vals = np.asarray(scores, dtype=float)
     if vals.ndim != 1 or vals.size != region.length:
         raise ValueError(
@@ -975,15 +975,17 @@ def draw_conservation_track(
         neg_v = np.clip(vals, None, 0.0)
         pos_step = np.append(pos_v, pos_v[-1])
         neg_step = np.append(neg_v, neg_v[-1])
-        ax.fill_between(edges, 0.0, pos_step, step="post", color=pos_color, alpha=0.78, lw=0, zorder=2)
-        ax.fill_between(edges, 0.0, neg_step, step="post", color=neg_color, alpha=0.78, lw=0, zorder=2)
+        ax.fill_between(edges, 0.0, pos_step, step="post", color=c_pos, alpha=0.38, lw=0, zorder=2)
+        ax.step(edges, pos_step, where="post", color=c_pos, lw=0.95, zorder=3)
+        ax.fill_between(edges, 0.0, neg_step, step="post", color=c_neg, alpha=0.38, lw=0, zorder=2)
+        ax.step(edges, neg_step, where="post", color=c_neg, lw=0.95, zorder=3)
 
-    ax.axhline(0.0, color=t.spine, lw=0.8, zorder=3)
+    ax.axhline(0.0, color=t.spine, lw=0.85, zorder=3)
     lo = float(ymin) if ymin is not None else min(float(np.nanmin(vals)) if vals.size else -1.0, 0.0)
     hi = float(ymax) if ymax is not None else max(float(np.nanmax(vals)) if vals.size else 1.0, 0.5)
     if hi <= lo:
         hi = lo + 1.0
-    pad = (hi - lo) * 0.08
+    pad = (hi - lo) * 0.14
     ax.set_xlim(region.start, region.end)
     ax.set_ylim(lo - pad if lo < 0 else 0.0, hi + pad)
     ax.set_yticks([])
@@ -992,8 +994,15 @@ def draw_conservation_track(
 
 
 # --------------------------------------------------------------------------- #
-# 10. Protein Domains / Cis-Regulatory Elements Track (capsule blocks)
+# 10. Protein Domains / Cis-Regulatory Elements Track (editorial soft pills)
 # --------------------------------------------------------------------------- #
+def _darken_or_lighten(hex_col: str, is_dark_bg: bool) -> Tuple[float, float, float]:
+    r, g, b = mcolors.to_rgb(hex_col)
+    if is_dark_bg:
+        return (min(1.0, r * 1.25 + 0.15), min(1.0, g * 1.25 + 0.15), min(1.0, b * 1.25 + 0.15))
+    return (r * 0.72, g * 0.72, b * 0.72)
+
+
 def draw_domains_track(
     ax,
     domains: Sequence[Union[Tuple, dict]],
@@ -1001,13 +1010,12 @@ def draw_domains_track(
     ylabel: str = "elements",
     theme: Optional[Theme] = None,
 ) -> int:
-    """Draw rounded domain / cis-regulatory element capsules on a backbone line.
-
-    Each item in ``domains`` is either ``(start, end, label[, color])`` or a
-    dict ``{"start", "end", "label", "color": optional}``. Overlapping elements
-    pack automatically onto separate rows.
-    """
+    """Draw modern translucent editorial domain / cis-regulatory element pills
+    on a subtle backbone line. Overlapping elements pack automatically."""
     t = get_theme(theme)
+    bg_r, bg_g, bg_b = mcolors.to_rgb(t.facecolor)
+    is_dark_bg = (0.299 * bg_r + 0.587 * bg_g + 0.114 * bg_b) < 0.45
+
     parsed = []
     for i, item in enumerate(domains):
         if isinstance(item, dict):
@@ -1029,7 +1037,6 @@ def draw_domains_track(
         _tlabel(ax, ylabel)
         return 0
 
-    # Greedy interval packing so overlapping domains never collide
     parsed.sort(key=lambda x: (x[0], -(x[1] - x[0])))
     row_ends: List[int] = []
     placed = []
@@ -1047,28 +1054,25 @@ def draw_domains_track(
 
     n_rows = len(row_ends)
     for r in range(n_rows):
-        ax.axhline(r, color=t.spine, lw=1.0, zorder=1)
+        ax.axhline(r, color=t.spine, lw=0.85, zorder=1)
 
     half_h = 0.30
     for row, cs, ce, lab, col in placed:
+        fill_rgba = mcolors.to_rgba(col, 0.22 if is_dark_bg else 0.16)
         box = mpatches.FancyBboxPatch(
             (cs, row - half_h),
             ce - cs,
             2 * half_h,
-            boxstyle="round,pad=0,rounding_size=0.08",
+            boxstyle="round,pad=0,rounding_size=0.10",
             mutation_aspect=0.15,
-            facecolor=col,
-            edgecolor=t.facecolor,
-            linewidth=0.7,
-            alpha=0.92,
+            facecolor=fill_rgba,
+            edgecolor=col,
+            linewidth=1.2,
             zorder=3,
         )
         ax.add_patch(box)
         if lab:
-            # Choose crisp light or dark ink based on capsule luminance
-            r_c, g_c, b_c = mcolors.to_rgb(col)
-            lum = 0.299 * r_c + 0.587 * g_c + 0.114 * b_c
-            ink = "#ffffff" if lum < 0.62 else "#1e293b"
+            ink = _darken_or_lighten(col, is_dark_bg=is_dark_bg)
             ax.text(
                 (cs + ce) / 2.0,
                 row,
@@ -1087,4 +1091,115 @@ def draw_domains_track(
     ax.set_yticks([])
     _tlabel(ax, ylabel)
     return n_rows
+
+
+# --------------------------------------------------------------------------- #
+# 11. B-Allele Frequency (BAF / LOH) Track
+# --------------------------------------------------------------------------- #
+def draw_baf_track(
+    ax,
+    positions: Sequence[int],
+    baf: Sequence[float],
+    region: Region,
+    het_color: Optional[str] = None,
+    shift_color: Optional[str] = None,
+    het_band: float = 0.15,
+    ylabel: str = "BAF",
+    theme: Optional[Theme] = None,
+) -> None:
+    """Draw a B-Allele Frequency (0–1) scatter track for LOH / allelic imbalance."""
+    t = get_theme(theme)
+    c_het = het_color or t.primary
+    c_shift = shift_color or t.accent
+    pos = np.asarray(positions, dtype=float)
+    vals = np.asarray(baf, dtype=float)
+    if pos.shape != vals.shape:
+        raise ValueError("positions and baf must have the same length")
+
+    mask = (pos >= region.start) & (pos < region.end) & np.isfinite(vals)
+    px = pos[mask] + 0.5
+    py = np.clip(vals[mask], 0.0, 1.0)
+
+    ax.axhline(0.5, color=t.spine, ls=(0, (3, 2)), lw=0.9, zorder=1)
+    ax.axhspan(0.5 - het_band, 0.5 + het_band, color=t.grid, alpha=0.6, zorder=0)
+    if px.size:
+        cols = [
+            c_het if abs(float(v) - 0.5) <= het_band else c_shift
+            for v in py
+        ]
+        ax.scatter(
+            px,
+            py,
+            s=18,
+            c=cols,
+            alpha=0.82,
+            edgecolors=t.facecolor,
+            linewidths=0.35,
+            zorder=3,
+        )
+
+    ax.set_xlim(region.start, region.end)
+    ax.set_ylim(-0.04, 1.12)
+    ax.set_yticks([])
+    _range_badge(ax, 0.0, 1.0)
+    _tlabel(ax, ylabel)
+
+
+# --------------------------------------------------------------------------- #
+# 12. Differential Coverage Track (Sample A - Sample B)
+# --------------------------------------------------------------------------- #
+def draw_coverage_diff_track(
+    ax,
+    diff: np.ndarray,
+    region: Region,
+    pos_color: Optional[str] = None,
+    neg_color: Optional[str] = None,
+    ylabel: str = "Δdepth",
+    ymax: Optional[float] = None,
+    labels: Optional[Tuple[str, str]] = None,
+    theme: Optional[Theme] = None,
+) -> None:
+    """Draw a bidirectional differential coverage track (``A - B``)."""
+    t = get_theme(theme)
+    c_pos = pos_color or t.accent
+    c_neg = neg_color or t.primary
+    vals = np.asarray(diff, dtype=float)
+    edges = np.arange(region.start, region.end + 1, dtype=float)
+    if vals.size:
+        pos_v = np.clip(vals, 0.0, None)
+        neg_v = np.clip(vals, None, 0.0)
+        pos_step = np.append(pos_v, pos_v[-1])
+        neg_step = np.append(neg_v, neg_v[-1])
+        ax.fill_between(edges, 0.0, pos_step, step="post", color=c_pos, alpha=0.38, lw=0, zorder=2)
+        ax.step(edges, pos_step, where="post", color=c_pos, lw=0.95, zorder=3)
+        ax.fill_between(edges, 0.0, neg_step, step="post", color=c_neg, alpha=0.38, lw=0, zorder=2)
+        ax.step(edges, neg_step, where="post", color=c_neg, lw=0.95, zorder=3)
+
+    ax.axhline(0.0, color=t.spine, lw=0.85, zorder=3)
+    lim = float(ymax) if ymax is not None else max(float(np.nanmax(np.abs(vals))) if vals.size else 1.0, 1e-6)
+    ax.set_xlim(region.start, region.end)
+    ax.set_ylim(-lim * 1.24, lim * 1.24)
+    ax.set_yticks([])
+    _range_badge(ax, -lim, lim)
+    _tlabel(ax, ylabel)
+
+    if labels is not None and len(labels) == 2:
+        handles = [
+            mpatches.Patch(facecolor=c_pos, edgecolor="none", label=f"+ {labels[0]}"),
+            mpatches.Patch(facecolor=c_neg, edgecolor="none", label=f"− {labels[1]}"),
+        ]
+        leg = ax.legend(
+            handles=handles,
+            loc="upper right",
+            ncol=2,
+            fontsize=_fs(7.6),
+            frameon=True,
+            facecolor=t.badge_bg,
+            edgecolor=t.spine,
+            framealpha=0.90,
+            handlelength=1.0,
+            columnspacing=0.8,
+        )
+        leg.get_frame().set_linewidth(0.5)
+
 

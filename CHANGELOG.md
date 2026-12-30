@@ -4,6 +4,39 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.4] - 2026-12-30
+
+### Added
+- **Multi-panel figure composition**: `igvplot.compose(views, ncols=2, ...)` and
+  `MultiPanel` render multiple `GenomeView` panels into one unified publication
+  figure with automatic `A`/`B`/`C` panel labels and shared theming.
+- **Declarative TOML / JSON configs**: `igvplot.from_config("locus.toml")` and
+  CLI `igvplot --config locus.toml -o out.png` (zero extra dependencies on
+  Python ≥ 3.11 via `tomllib`).
+- **Two additional tracks**:
+  - `.add_baf(...)` — B-Allele Frequency (0–1) LOH / allelic imbalance scatter
+    with heterozygous band highlighting.
+  - `.add_coverage_diff(...)` — bidirectional differential coverage (`A - B`)
+    with optional mean-depth normalisation.
+- New `gallery_multipanel.png` showcase figure.
+
+### Changed
+- **Unified Editorial Design-Token System** (`igvplot/theme.py` + `tracks.py`):
+  every track now derives colours from harmonised per-theme semantic tokens
+  (`primary`, `accent`, `teal`, `amber`, `plum`, `neutral`, `ld_bins`,
+  `heatmap_cmap`, `gain`/`loss`, `conserved`/`accelerated`), eliminating
+  mismatched hardcoded hues across tracks.
+- **Harmonised visual craft**:
+  - `add_domains`: modern translucent tinted capsules with crisp matching borders
+    and auto-contrasted ink instead of heavy solid blocks.
+  - `add_conservation` & `add_coverage_diff`: translucent fill + crisp stepped
+    outline matching coverage/signal tracks.
+  - `add_transcripts`: UTRs automatically inherit a soft tint of their CDS hue.
+  - `add_ideogram`: neutral centromere hourglass so the red viewport box is the
+    clear focal point.
+  - `add_cnv`: generous vertical headroom so top segments never touch the
+    range badge.
+
 ## [0.1.3] - 2026-12-30
 
 ### Added
@@ -211,6 +244,7 @@ First public release.
   and the `--insert-length` / `--read-length` CLI modes); the insert-size statistic
   remains available via `igvplot.summary`.
 
+[0.1.4]: https://github.com/y9c/igvplot/releases/tag/v0.1.4
 [0.1.3]: https://github.com/y9c/igvplot/releases/tag/v0.1.3
 [0.1.2]: https://github.com/y9c/igvplot/releases/tag/v0.1.2
 [0.1.1]: https://github.com/y9c/igvplot/releases/tag/v0.1.1

@@ -68,9 +68,11 @@ from .theme import (
     set_theme,
 )
 from .tracks import (
+    draw_baf_track,
     draw_base_composition_track,
     draw_cnv_track,
     draw_conservation_track,
+    draw_coverage_diff_track,
     draw_domains_track,
     draw_heatmap_track,
     draw_ideogram_track,
@@ -80,7 +82,7 @@ from .tracks import (
     draw_transcripts_track,
 )
 
-__all__ = ["GenomeView", "plot_view"]
+__all__ = ["GenomeView", "MultiPanel", "compose", "plot_view"]
 
 
 class _OneBasedLocator(mticker.MaxNLocator):
@@ -431,7 +433,7 @@ class GenomeView:
         self,
         matrix,
         row_labels=None,
-        cmap: str = "viridis",
+        cmap: Optional[str] = None,
         vmin: Optional[float] = None,
         vmax: Optional[float] = None,
         ylabel: str = "",
@@ -713,9 +715,9 @@ class GenomeView:
         bin_values=None,
         gain_threshold: float = 0.25,
         loss_threshold: float = -0.25,
-        gain_color: str = "#e5484d",
-        loss_color: str = "#3b82f6",
-        neutral_color: str = "#64748b",
+        gain_color: Optional[str] = None,
+        loss_color: Optional[str] = None,
+        neutral_color: Optional[str] = None,
         ylabel: str = "log2(CN)",
         ylim: Optional[Tuple[float, float]] = None,
         weight: float = 1.4,
@@ -748,8 +750,8 @@ class GenomeView:
     def add_conservation(
         self,
         scores,
-        pos_color: str = "#2a9d8f",
-        neg_color: str = "#e07a5f",
+        pos_color: Optional[str] = None,
+        neg_color: Optional[str] = None,
         ylabel: str = "PhyloP",
         ymax: Optional[float] = None,
         ymin: Optional[float] = None,
@@ -805,6 +807,96 @@ class GenomeView:
             )
 
         self.tracks.append(Track(weight=weight, kind="domains", draw=_draw))
+        return self
+
+    def add_baf(
+        self,
+        positions,
+        baf,
+        het_color: Optional[str] = None,
+        shift_color: Optional[str] = None,
+        het_band: float = 0.15,
+        ylabel: str = "BAF",
+        weight: float = 1.2,
+    ) -> "GenomeView":
+        """Add a B-Allele Frequency (0–1) scatter track for LOH / allelic imbalance."""
+        def _draw(ax, region):
+            draw_baf_track(
+                ax,
+                positions,
+                baf,
+                region=region,
+                het_color=het_color,
+                shift_color=shift_color,
+                het_band=het_band,
+                ylabel=ylabel,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="baf", draw=_draw))
+        return self
+
+    def add_coverage_diff(
+        self,
+        bam_a: Optional[str] = None,
+        bam_b: Optional[str] = None,
+        depths_a: Optional[np.ndarray] = None,
+        depths_b: Optional[np.ndarray] = None,
+        min_mapq: int = 0,
+        normalize: bool = False,
+        pos_color: Optional[str] = None,
+        neg_color: Optional[str] = None,
+        labels: Optional[Tuple[str, str]] = None,
+        ylabel: str = "Δdepth",
+        ymax: Optional[float] = None,
+        weight: float = 1.3,
+    ) -> "GenomeView":
+        """Add a bidirectional differential coverage track (``A - B``).
+
+        Supply either two BAM paths (``bam_a``, ``bam_b``) or two precomputed
+        depth arrays (``depths_a``, ``depths_b``). With ``normalize=True``,
+        each profile is scaled by its mean depth before differencing so depth
+        differences do not dominate fold-change patterns.
+        """
+        region = self.region
+        if depths_a is None:
+            if bam_a is None:
+                raise ValueError("add_coverage_diff needs bam_a or depths_a")
+            da, _ = compute_coverage(bam_a, region, min_mapq=min_mapq)
+        else:
+            da = np.asarray(depths_a, dtype=float)
+        if depths_b is None:
+            if bam_b is None:
+                raise ValueError("add_coverage_diff needs bam_b or depths_b")
+            db, _ = compute_coverage(bam_b, region, min_mapq=min_mapq)
+        else:
+            db = np.asarray(depths_b, dtype=float)
+
+        da = np.asarray(da, dtype=float)
+        db = np.asarray(db, dtype=float)
+        if normalize:
+            ma = float(da.mean()) if da.size else 0.0
+            mb = float(db.mean()) if db.size else 0.0
+            if ma > 0:
+                da = da / ma
+            if mb > 0:
+                db = db / mb
+        diff = da - db
+
+        def _draw(ax, region):
+            draw_coverage_diff_track(
+                ax,
+                diff,
+                region=region,
+                pos_color=pos_color,
+                neg_color=neg_color,
+                ylabel=ylabel,
+                ymax=ymax,
+                labels=labels,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="coverage_diff", draw=_draw))
         return self
 
     @staticmethod
@@ -1967,8 +2059,12 @@ class GenomeView:
     def _render_with_theme(self, fig: Optional[Figure], theme: Theme) -> Figure:
         region = self.region
         n = len(self.tracks)
+        is_subfig = fig is not None and not isinstance(fig, Figure)
         fig = fig or plt.figure(figsize=self.figsize, dpi=self.dpi, facecolor=theme.facecolor)
-        fig.patch.set_facecolor(theme.facecolor)
+        if hasattr(fig, "patch"):
+            fig.patch.set_facecolor(theme.facecolor)
+        elif hasattr(fig, "set_facecolor"):
+            fig.set_facecolor(theme.facecolor)
         # clamp track weights to a small positive so a 0/negative weight can't
         # produce a zero-height (or degenerate) subplot
         heights = [max(float(t.weight), 1e-3) for t in self.tracks]
@@ -2074,20 +2170,37 @@ class GenomeView:
                 Patch(facecolor=color, edgecolor="none", label=label)
                 for label, color in deduped
             ]
-            fig.legend(
-                handles=handles,
-                loc="lower right",
-                bbox_to_anchor=(0.955 if has_heatmap_cbar else 0.99, top + 0.012),
-                frameon=False,
-                fontsize=_fs(8.5),
-                labelcolor=theme.text_soft,
-                handlelength=1.1,
-                handleheight=0.75,
-                handletextpad=0.45,
-                columnspacing=1.0,
-                borderaxespad=0,
-                ncol=min(len(handles), 6),
-            )
+            leg_target = fig if not is_subfig else shared_axes[0]
+            if not is_subfig:
+                leg_target.legend(
+                    handles=handles,
+                    loc="lower right",
+                    bbox_to_anchor=(0.955 if has_heatmap_cbar else 0.99, top + 0.012),
+                    frameon=False,
+                    fontsize=_fs(8.5),
+                    labelcolor=theme.text_soft,
+                    handlelength=1.1,
+                    handleheight=0.75,
+                    handletextpad=0.45,
+                    columnspacing=1.0,
+                    borderaxespad=0,
+                    ncol=min(len(handles), 6),
+                )
+            elif shared_axes:
+                leg_target.legend(
+                    handles=handles,
+                    loc="lower right",
+                    bbox_to_anchor=(1.0, 1.04),
+                    frameon=False,
+                    fontsize=_fs(8.0),
+                    labelcolor=theme.text_soft,
+                    handlelength=1.0,
+                    handleheight=0.7,
+                    handletextpad=0.4,
+                    columnspacing=0.8,
+                    borderaxespad=0,
+                    ncol=min(len(handles), 6),
+                )
         elif will_cbar and self._continuous_legend is not None:
             import matplotlib as mpl
             import matplotlib.colors as mcolors
@@ -2112,7 +2225,8 @@ class GenomeView:
                 color=theme.text_soft,
             )
         if self._title:
-            fig.suptitle(self._title, fontsize=_fs(15.5), y=0.975, color=theme.text)
+            if hasattr(fig, "suptitle"):
+                fig.suptitle(self._title, fontsize=_fs(15.5), y=0.975, color=theme.text)
         if self.panel_label:
             fig.text(
                 0.012,
@@ -2191,6 +2305,126 @@ class GenomeView:
 # Friendly aliases for the single builder class. ``IGV`` and ``AlignmentView``
 # are the same object as ``GenomeView``; pick whichever reads best.
 IGV = AlignmentView = GenomeView
+
+
+class MultiPanel:
+    """Arrange multiple :class:`GenomeView` objects onto a single publication
+    figure grid (side-by-side or multi-row) using matplotlib SubFigures."""
+
+    def __init__(
+        self,
+        views: List[GenomeView],
+        ncols: int = 2,
+        figsize: Optional[Tuple[float, float]] = None,
+        dpi: int = 130,
+        title: Optional[str] = None,
+        theme: Optional[Union[str, Theme]] = None,
+        panel_labels: Union[bool, List[str]] = True,
+        wspace: float = 0.08,
+        hspace: float = 0.08,
+    ):
+        if not views:
+            raise ValueError("compose / MultiPanel requires at least one GenomeView")
+        self.views = list(views)
+        self.ncols = max(1, min(int(ncols), len(self.views)))
+        self.nrows = (len(self.views) + self.ncols - 1) // self.ncols
+        self.figsize = figsize or (9.0 * self.ncols, 6.2 * self.nrows)
+        self.dpi = dpi
+        self.title = title
+        self.theme: Optional[Theme] = get_theme(theme) if theme is not None else None
+        self.panel_labels = panel_labels
+        self.wspace = wspace
+        self.hspace = hspace
+
+    def render(self) -> Figure:
+        prev_theme = get_theme()
+        active_theme = self.theme if self.theme is not None else (self.views[0].theme or prev_theme)
+        set_theme(active_theme)
+        try:
+            fig = plt.figure(figsize=self.figsize, dpi=self.dpi, facecolor=active_theme.facecolor)
+            subfigs = fig.subfigures(
+                self.nrows,
+                self.ncols,
+                wspace=self.wspace,
+                hspace=self.hspace,
+            )
+            flat = list(np.atleast_1d(subfigs).ravel())
+            auto_labels = [chr(ord("A") + i) for i in range(len(self.views))]
+            for idx, (view, sf) in enumerate(zip(self.views, flat)):
+                sf.set_facecolor(active_theme.facecolor)
+                orig_panel = view.panel_label
+                orig_theme = view.theme
+                if view.theme is None:
+                    view.theme = active_theme
+                if view.panel_label is None:
+                    if self.panel_labels is True:
+                        view.panel_label = auto_labels[idx]
+                    elif isinstance(self.panel_labels, (list, tuple)) and idx < len(self.panel_labels):
+                        view.panel_label = str(self.panel_labels[idx])
+                try:
+                    view.render(fig=sf)
+                finally:
+                    view.panel_label = orig_panel
+                    view.theme = orig_theme
+            # Hide any unused grid cells
+            for sf in flat[len(self.views) :]:
+                sf.set_facecolor(active_theme.facecolor)
+            if self.title:
+                fig.suptitle(self.title, fontsize=_fs(17.0), y=0.995, color=active_theme.text)
+            return fig
+        finally:
+            set_theme(prev_theme)
+
+    def savefig(self, out_path: str, dpi: Optional[int] = None, **kwargs) -> None:
+        fig = self.render()
+        kwargs.setdefault("facecolor", fig.get_facecolor())
+        fig.savefig(out_path, dpi=dpi or self.dpi, bbox_inches="tight", **kwargs)
+        plt.close(fig)
+
+    def savefig_all(
+        self,
+        prefix: str,
+        formats: Tuple[str, ...] = ("png", "svg", "pdf"),
+        dpi: Optional[int] = None,
+        **kwargs,
+    ) -> List[str]:
+        fig = self.render()
+        kwargs.setdefault("facecolor", fig.get_facecolor())
+        written: List[str] = []
+        try:
+            for fmt in formats:
+                ext = str(fmt).lstrip(".")
+                path = f"{prefix}.{ext}"
+                fig.savefig(path, dpi=dpi or self.dpi, bbox_inches="tight", **kwargs)
+                written.append(path)
+        finally:
+            plt.close(fig)
+        return written
+
+
+def compose(
+    views: List[GenomeView],
+    ncols: int = 2,
+    figsize: Optional[Tuple[float, float]] = None,
+    dpi: int = 130,
+    title: Optional[str] = None,
+    theme: Optional[Union[str, Theme]] = None,
+    panel_labels: Union[bool, List[str]] = True,
+    wspace: float = 0.08,
+    hspace: float = 0.08,
+) -> MultiPanel:
+    """Compose multiple :class:`GenomeView` objects into one multi-panel figure."""
+    return MultiPanel(
+        views=views,
+        ncols=ncols,
+        figsize=figsize,
+        dpi=dpi,
+        title=title,
+        theme=theme,
+        panel_labels=panel_labels,
+        wspace=wspace,
+        hspace=hspace,
+    )
 
 
 def plot_view(

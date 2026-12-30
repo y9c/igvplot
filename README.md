@@ -41,8 +41,8 @@
 - **Exact coordinate alignment** — reads, stepped coverage, variant pileup ticks, reference sequence, and site markers line up to the single base on a clean 1-based genomic ruler.
 - **Full IGV read detail** — per-base mismatches (including substitution-specific `mismatch_colors` like `A>G` / `T>C`), insertions (`+`), deletions (`−`), spliced exon blocks (CIGAR `N`), soft clips, mate linking, `view_as_pairs`, and strict row-isolated `group_by` clustering with group dividers.
 - **Epitranscriptomics ready** — GLORI / bisulfite per-base conversion ratio (`add_conversion_fraction`), strand-aware modification markers (`add_base_mods`), stoichiometry bars (`add_mod_fraction`), VAF (`add_variant_fraction`), and IUPAC motif scans (`DRACH`).
-- **Multi-omics, cancer & GWAS** — chromosome ideogram (`add_ideogram`), LocusZoom regional Manhattan with LD colouring (`add_manhattan`), directional lollipop (`add_lollipop`), multi-sample heatmaps (`add_heatmap`), WGBS/Nanopore smoothed methylation (`add_methylation`), CNV log2 segments (`add_cnv`), bidirectional PhyloP conservation (`add_conservation`), cCRE/protein domain capsules (`add_domains`), per-base A/C/G/T composition (`add_base_composition`), and GENCODE multi-isoform transcripts (`add_transcripts`).
-- **Publication themes & vector export** — built-in `editorial`, `nature`, `dark`, and `minimal`/`mono` presets via `Theme` / `set_theme(...)` / `GenomeView(..., theme="dark", panel_label="A", show_grid=True)`, editable TrueType SVG/PDF text (`svg.fonttype="none"`, `pdf.fonttype=42`), and one-call multi-format `.savefig_all(prefix, ("png", "svg", "pdf"))`.
+- **Multi-omics, cancer & GWAS** — chromosome ideogram (`add_ideogram`), LocusZoom regional Manhattan with LD colouring (`add_manhattan`), directional lollipop (`add_lollipop`), multi-sample heatmaps (`add_heatmap`), WGBS/Nanopore smoothed methylation (`add_methylation`), CNV log2 segments (`add_cnv`), B-allele frequency / LOH (`add_baf`), differential coverage (`add_coverage_diff`), bidirectional PhyloP conservation (`add_conservation`), editorial cCRE/domain capsules (`add_domains`), per-base A/C/G/T composition (`add_base_composition`), and GENCODE multi-isoform transcripts (`add_transcripts`).
+- **Unified design tokens, multi-panel & declarative configs** — harmonised semantic `Theme` presets (`editorial`, `nature`, `dark`, `minimal`/`mono`), side-by-side figure composition (`igvplot.compose([view_a, view_b])`), TOML/JSON declarative recipes (`from_config("locus.toml")` / `igvplot --config locus.toml`), editable TrueType SVG/PDF text, and `.savefig_all(prefix, ("png", "svg", "pdf"))`.
 - **Fast & scriptable** — O(window) CIGAR-stepping read extraction (fast on PacBio/ONT long reads), native CRAM & `.gz` support, automatic `chr1` ↔ `1` contig resolution, zero-dependency GFF3/GTF parsing, batch `PatchCollection` / `LineCollection` rendering, 4 kb chunked FASTA caching, fluent Python builder (`IGV`), and a full CLI.
 
 ---
@@ -176,6 +176,12 @@ Copy-number log2 segments (`add_cnv`) + Tumor vs Normal Gaussian-smoothed DNA me
 
 ![Cancer epigenome, CNV, conservation and elements](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_cancer_epigenome.png)
 
+### Multi-panel publication layout (`igvplot.compose`)
+
+Compose multiple independent `GenomeView` panels into one unified figure with automatic `A` / `B` panel labels — here pairing CNV + B-allele frequency (`add_baf`) + differential coverage (`add_coverage_diff`) with splicing and read pileups:
+
+![Multi-panel publication layout](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_multipanel.png)
+
 ### Per-base A/C/G/T allele composition
 
 Stacked nucleotide composition bars (`add_base_composition`) aligned to base-resolution reads and the reference row:
@@ -236,6 +242,12 @@ igvplot sc.bam chr1:1,000-2,000 -o sc.png \
     --color-by tag:CB --group-by tag:CB --max-reads 120 --sample-seed 42 --log-coverage
 ```
 
+Declarative TOML / JSON config (no Python script required):
+
+```bash
+igvplot --config locus.toml -o locus.png --theme editorial
+```
+
 Batch variant snapshots (one centred figure per VCF/BED record, with VAF):
 
 ```bash
@@ -253,7 +265,7 @@ igvplot sample.bam --vcf variants.vcf -r genome.fa --window 100 \
 | **Read colouring** | `color_by`: `strand` · `firstOfPairStrand` · `pairOrientation` · `readgroup` · `mapq` · `insert`/`tlen` · `unexpectedPair` · `proper` · `mate` · `basemod` · `tag:NAME` (e.g. `tag:CB`) · `none`. |
 | **Grouping & sorting** | `group_by`: `none` · `strand` · `readgroup` · `proper` · `mate` · `firstOfPairStrand` · `pairOrientation` · `insert` · `tag:NAME`. `sort_by`: `start` · `strand` · `mapq` · `insert` · `mate_start` · `name` · `base`. |
 | **Read display** | `display_mode`: `expanded` · `squished` · `full`; `show_all_bases`, `show_soft_clips`, `link_mates`, `view_as_pairs`, `mismatch_colors`, `highlight`, `sample_seed`. |
-| **Tracks** | `.add_ideogram` · `.add_manhattan` · `.add_lollipop` · `.add_heatmap` · `.add_methylation` · `.add_cnv` · `.add_conservation` · `.add_domains` · `.add_base_composition` · `.add_transcripts` · `.add_reads` · `.add_reads_overlay` · `.add_coverage` · `.add_coverage_strands` · `.add_coverage_overlay` · `.add_sashimi` · `.add_sashimi_overlay` · `.add_junctions_bed` (BED or STAR `SJ.out.tab`) · `.add_bedpe` · `.add_signal` · `.add_gc` · `.add_variants` · `.add_variant_fraction` · `.add_conversion_fraction` · `.add_mod_fraction` · `.add_motifs` · `.add_arc` · `.add_track` · `.add_features` · `.add_sequence` · `.add_bed_features` · `.add_hic` · `.add_tads` · `.add_scale_bar` · `.add_sites` · `.add_base_mods` · `.add_highlight_regions` · `.add_blank` |
+| **Tracks** | `.add_ideogram` · `.add_manhattan` · `.add_lollipop` · `.add_heatmap` · `.add_methylation` · `.add_cnv` · `.add_baf` · `.add_coverage_diff` · `.add_conservation` · `.add_domains` · `.add_base_composition` · `.add_transcripts` · `.add_reads` · `.add_reads_overlay` · `.add_coverage` · `.add_coverage_strands` · `.add_coverage_overlay` · `.add_sashimi` · `.add_sashimi_overlay` · `.add_junctions_bed` (BED or STAR `SJ.out.tab`) · `.add_bedpe` · `.add_signal` · `.add_gc` · `.add_variants` · `.add_variant_fraction` · `.add_conversion_fraction` · `.add_mod_fraction` · `.add_motifs` · `.add_arc` · `.add_track` · `.add_features` · `.add_sequence` · `.add_bed_features` · `.add_hic` · `.add_tads` · `.add_scale_bar` · `.add_sites` · `.add_base_mods` · `.add_highlight_regions` · `.add_blank` |
 | **QC stats** | `igvplot.summary(bam, region, reference)` → read count, mean/max depth, mismatch/indel/junction counts, insert-size mean & median. |
 | **Styling & themes** | `Theme` / `set_theme("editorial" \| "nature" \| "dark" \| "minimal")` / `--theme`; `panel_label`, `show_grid`, `track_spacing`, `set_font_size(n)` / `--fontSize n`, `set_title`, `set_legend`, `figsize`, `dpi`. |
 

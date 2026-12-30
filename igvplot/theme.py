@@ -1,15 +1,17 @@
-"""Central visual theme and customisation system for igvplot figures.
+"""Central visual theme and design-token system for igvplot figures.
 
-Provides both flat module-level palette constants (for backward compatibility)
-and a structured :class:`Theme` dataclass with built-in publication presets:
+All tracks — alignment, coverage, epitranscriptomics, GWAS, cancer CNV/BAF,
+methylation, conservation, domains, and isoforms — pull from the same
+perceptually harmonised semantic tokens on :class:`Theme`, so every figure
+reads as one cohesive, publication-grade design regardless of how many track
+types are stacked together.
 
-- ``"default"`` / ``"editorial"`` — clean white canvas, muted steel/coral/teal
+Built-in presets:
+- ``"editorial"`` / ``"default"`` — crisp white canvas, deep steel blue,
+  rose-coral, pine-teal, warm amber, smoked plum (harmonised saturation & L*)
 - ``"nature"`` — NPG-inspired high-contrast journal palette
-- ``"dark"`` — modern dark slate canvas for dark slides and web dashboards
-- ``"minimal"`` / ``"mono"`` — crisp monochrome with a single red accent
-
-Activate a preset globally via :func:`set_theme`, or per figure via
-``GenomeView(..., theme="dark")`` / ``GenomeView(..., theme=Theme(...))``.
+- ``"dark"`` — GitHub-dark / slate canvas with luminous, balanced accents
+- ``"minimal"`` / ``"mono"`` — refined monochrome with a single crimson accent
 """
 from __future__ import annotations
 
@@ -19,132 +21,171 @@ from typing import Dict, List, Optional, Tuple, Union
 import matplotlib as mpl
 
 # --------------------------------------------------------------------------- #
-# Default palette constants (kept for backward compatibility)
+# Harmonised default palette constants (backward compatible)
 # --------------------------------------------------------------------------- #
-COVERAGE = "#4a7db5"           # aligned coverage area (gradient base colour)
-COVERAGE_MISMATCH = "#e5484d"  # "variant pile" ticks
-STRAND_FORWARD = "#ccd9ec"     # forward-strand reads (pale steel blue)
-STRAND_REVERSE = "#6b84a3"     # reverse-strand reads (slate blue)
+PRIMARY = "#3b6ea5"            # deep steel blue (coverage, main signal)
+ACCENT = "#d94f57"             # rose coral (variants, sashimi, gain, alerts)
+TEAL = "#2b9384"               # pine teal (conserved, positive/secondary)
+AMBER = "#d98a2b"              # warm amber (highlights, regulatory)
+PLUM = "#6e5fa8"               # smoked violet (lead SNP, enhancers)
+ROSE = "#c96b97"               # muted rose
+SAGE = "#5a8f49"               # botanical green
+SKY = "#4f97b8"                # slate sky
+
+COVERAGE = PRIMARY
+COVERAGE_MISMATCH = ACCENT
+STRAND_FORWARD = "#c5d6ea"     # soft steel tint
+STRAND_REVERSE = "#5f7d9e"     # slate blue
 STRAND_UNKNOWN = "#9aa7b8"
-INSERTION = "#334155"          # '+' insertion marker
-DELETION = "#e5484d"           # red deletion connector
-SITE = "#94a3b8"               # vertical site markers (subtle slate)
-SITE_TEXT = "#64748b"          # site label text
-SASHIMI = "#e5484d"            # splice-junction arcs
-TAD = "#e5484d"                # TAD boundary triangles
-SCALE = "#3d4451"
+INSERTION = "#334155"
+DELETION = ACCENT
+SITE = "#94a3b8"
+SITE_TEXT = "#64748b"
+SASHIMI = ACCENT
+TAD = ACCENT
+SCALE = "#334155"
 BED = "#94a3b8"
-HIGH_BG = "#ffe08a"
-REF_BASE = "#9aa5b1"
+HIGH_BG = "#fde68a"
+REF_BASE = "#94a3b8"
 READ_LINK = "#8d99ae"
-GENE_FACE = "#5e6fa3"
+GENE_FACE = "#526894"
 GENE_EDGE = "#ffffff"
-SPINE = "#dbe1e8"
-TEXT = "#3d4451"
-TEXT_SOFT = "#57606a"
+SPINE = "#e2e8f0"
+TEXT = "#1e293b"
+TEXT_SOFT = "#475569"
 GROUP_DIVIDER = "#cbd5e1"
 
-# Nucleotide base letters (mismatch / sequence row).
+# Harmonised nucleotide base colours (consistent perceived luminance)
 BASE_COLORS = {
-    "A": "#2a9d8f",
-    "C": "#2f86eb",
-    "G": "#f39c12",
-    "T": "#e0492f",
-    "N": "#9e9e9e",
+    "A": "#2b9384",  # pine teal
+    "C": "#3b6ea5",  # steel blue
+    "G": "#d98a2b",  # warm amber
+    "T": "#d94f57",  # rose coral
+    "N": "#94a3b8",  # cool slate
 }
 
 # Base-modification (m6A / m5C / …) colours, keyed on substring match.
 BASE_MOD_COLORS = {
-    "m6a": "#e63946",
-    "m6am": "#e63946",
-    "m5c": "#457b9d",
-    "5mc": "#457b9d",
-    "5mct": "#457b9d",
-    "5hmc": "#2a9d8f",
-    "m1a": "#9b5de5",
-    "m7g": "#f4a261",
-    "ac4c": "#e76f51",
-    "psi": "#7f8c8d",
-    "pseudo": "#7f8c8d",
-    "nm": "#00b4d8",
-    "default": "#9e9e9e",
+    "m6a": "#d94f57",
+    "m6am": "#d94f57",
+    "m5c": "#3b6ea5",
+    "5mc": "#3b6ea5",
+    "5mct": "#3b6ea5",
+    "5hmc": "#2b9384",
+    "m1a": "#6e5fa8",
+    "m7g": "#d98a2b",
+    "ac4c": "#c96b97",
+    "psi": "#64748b",
+    "pseudo": "#64748b",
+    "nm": "#4f97b8",
+    "default": "#94a3b8",
 }
 
-# Modern muted categorical palette (read-group / group colouring).
+# Harmonised 8-colour categorical palette (balanced saturation & luminance).
 CATEGORICAL = [
-    "#4a7db5",  # steel blue
-    "#e5484d",  # soft red
-    "#2a9d8f",  # teal
-    "#f39c12",  # amber
-    "#8e7cc3",  # muted violet
-    "#e78ac3",  # rose
-    "#66a61e",  # green
-    "#a0693a",  # sienna
-    "#00b4d8",  # cyan
-    "#7f8c8d",  # grey
+    PRIMARY,  # steel blue
+    ACCENT,   # rose coral
+    TEAL,     # pine teal
+    AMBER,    # warm amber
+    PLUM,     # smoked plum
+    ROSE,     # muted rose
+    SAGE,     # botanical green
+    SKY,      # slate sky
 ]
 
 # Harmonised pair-orientation palette.
 PAIR_ORIENTATION_COLORS = {
-    "FF": "#3b76b0",
-    "FR": "#d94f57",
-    "RF": "#e08e36",
-    "RR": "#846bb5",
-    "unpaired": "#b0b8c4",
+    "FF": PRIMARY,
+    "FR": ACCENT,
+    "RF": AMBER,
+    "RR": PLUM,
+    "unpaired": "#b0bac6",
 }
 
 # Default feature-type colours for the gene/feature track.
 FEATURE_COLORS = {
-    "gene": "#5e6fa3",      # indigo slate
-    "mrna": "#2a9d8f",      # teal
-    "exon": "#e07a5f",      # terracotta / coral
-    "cds": "#3d5a80",       # deep steel blue
-    "5'utr": "#f4a261",     # warm amber
-    "3'utr": "#e9c46a",     # soft gold
-    "utr": "#f4a261",       # warm amber
-    "promoter": "#81b29a",  # sage green
-    "enhancer": "#e76f51",  # burnt orange
-    "intron": "#9aa5b1",    # cool grey
-    "repeat_region": "#b8b8b8",
-    "variation": "#e5484d", # soft red
+    "gene": "#526894",
+    "mrna": TEAL,
+    "exon": "#d87a61",
+    "cds": PRIMARY,
+    "5'utr": AMBER,
+    "3'utr": "#e3b35c",
+    "utr": AMBER,
+    "promoter": "#5a8f49",
+    "enhancer": PLUM,
+    "intron": "#94a3b8",
+    "repeat_region": "#b8c0cc",
+    "variation": ACCENT,
     "misc_feature": "#8d99ae",
 }
 
 
 # --------------------------------------------------------------------------- #
-# Structured Theme dataclass + presets
+# Structured Theme dataclass (semantic design tokens)
 # --------------------------------------------------------------------------- #
 @dataclass(frozen=True)
 class Theme:
-    """Cohesive visual specification for an igvplot figure."""
+    """Cohesive design-token specification for an igvplot figure."""
 
     name: str = "editorial"
+    # Surfaces & typography
     facecolor: str = "#ffffff"
     axes_facecolor: str = "#ffffff"
+    surface: str = "#f8fafc"
     text: str = TEXT
     text_soft: str = TEXT_SOFT
-    tick: str = "#8a94a6"
+    tick: str = "#64748b"
     spine: str = SPINE
-    grid: str = "#eef2f6"
+    grid: str = "#f1f5f9"
     badge_bg: str = "#ffffff"
     halo: str = "#ffffff"
     read_edge: str = "#ffffff"
     group_divider: str = GROUP_DIVIDER
-    coverage: str = COVERAGE
-    accent: str = SASHIMI
+
+    # Core semantic hues (shared across ALL track types)
+    primary: str = PRIMARY
+    accent: str = ACCENT
+    teal: str = TEAL
+    amber: str = AMBER
+    plum: str = PLUM
+    neutral: str = "#94a3b8"
+
+    # Track-specific aliases derived from semantic hues
+    coverage: str = PRIMARY
     strand_forward: str = STRAND_FORWARD
     strand_reverse: str = STRAND_REVERSE
     strand_unknown: str = STRAND_UNKNOWN
-    transcript_cds: str = "#3d5a80"
+    transcript_cds: str = PRIMARY
     transcript_utr: str = "#94a3b8"
     transcript_intron: str = "#64748b"
-    ideogram_band_light: str = "#e2e8f0"
+    ideogram_band_light: str = "#eef2f6"
     ideogram_band_dark: str = "#64748b"
     ideogram_border: str = "#94a3b8"
-    ideogram_highlight: str = "#e5484d"
+    ideogram_centromere: str = "#cbd5e1"
+    ideogram_highlight: str = ACCENT
+
+    # Quantitative defaults
+    gain: str = ACCENT
+    loss: str = PRIMARY
+    conserved: str = TEAL
+    accelerated: str = "#d87a61"
+    heatmap_cmap: str = "PuBuGn"
+
+    # Typography & stroke
     font_family: Tuple[str, ...] = ("DejaVu Sans", "Helvetica Neue", "Helvetica", "Arial")
-    spine_width: float = 0.9
+    spine_width: float = 0.85
     categorical: Tuple[str, ...] = tuple(CATEGORICAL)
+
+    @property
+    def ld_bins(self) -> Tuple[Tuple[float, str], ...]:
+        """Five-step LD r^2 colour ramp harmonised to this theme."""
+        return (
+            (0.8, self.accent),
+            (0.6, self.amber),
+            (0.4, self.teal),
+            (0.2, self.primary),
+            (0.0, self.neutral),
+        )
 
     def with_overrides(self, **kwargs) -> "Theme":
         """Return a copy of this theme with selected attributes replaced."""
@@ -158,87 +199,129 @@ THEMES: Dict[str, Theme] = {
         name="nature",
         facecolor="#ffffff",
         axes_facecolor="#ffffff",
-        text="#1f2937",
+        surface="#f9fafb",
+        text="#111827",
         text_soft="#4b5563",
         tick="#6b7280",
-        spine="#d1d5db",
+        spine="#e5e7eb",
         grid="#f3f4f6",
         badge_bg="#ffffff",
         halo="#ffffff",
         read_edge="#ffffff",
-        group_divider="#cbd5e1",
-        coverage="#3c5488",
+        group_divider="#d1d5db",
+        primary="#3c5488",
         accent="#e64b35",
-        strand_forward="#b8cde0",
+        teal="#00a087",
+        amber="#e39a4b",
+        plum="#7c63a6",
+        neutral="#9ca3af",
+        coverage="#3c5488",
+        strand_forward="#c2d2e6",
         strand_reverse="#3c5488",
         strand_unknown="#9ca3af",
         transcript_cds="#3c5488",
         transcript_utr="#8491b4",
         transcript_intron="#4b5563",
+        ideogram_band_light="#f1f5f9",
+        ideogram_band_dark="#6b7280",
+        ideogram_border="#9ca3af",
+        ideogram_centromere="#d1d5db",
         ideogram_highlight="#e64b35",
+        gain="#e64b35",
+        loss="#3c5488",
+        conserved="#00a087",
+        accelerated="#f39b7f",
+        heatmap_cmap="YlGnBu",
         spine_width=0.8,
         categorical=(
-            "#3c5488", "#e64b35", "#00a087", "#4dbbd5", "#f39b7f",
-            "#8491b4", "#91d1c2", "#dc0000", "#7e6148", "#b09c85",
+            "#3c5488", "#e64b35", "#00a087", "#e39a4b",
+            "#7c63a6", "#4dbbd5", "#8491b4", "#7e6148",
         ),
     ),
     "dark": Theme(
         name="dark",
-        facecolor="#0f172a",
-        axes_facecolor="#0f172a",
-        text="#f1f5f9",
-        text_soft="#94a3b8",
-        tick="#94a3b8",
-        spine="#334155",
-        grid="#1e293b",
-        badge_bg="#1e293b",
-        halo="#0f172a",
-        read_edge="#0f172a",
-        group_divider="#475569",
-        coverage="#60a5fa",
-        accent="#f87171",
-        strand_forward="#60a5fa",
-        strand_reverse="#334155",
-        strand_unknown="#475569",
-        transcript_cds="#60a5fa",
-        transcript_utr="#475569",
-        transcript_intron="#94a3b8",
-        ideogram_band_light="#1e293b",
-        ideogram_band_dark="#64748b",
-        ideogram_border="#475569",
-        ideogram_highlight="#f87171",
-        spine_width=0.9,
+        facecolor="#0d1117",
+        axes_facecolor="#0d1117",
+        surface="#161b22",
+        text="#e6edf3",
+        text_soft="#8b949e",
+        tick="#8b949e",
+        spine="#30363d",
+        grid="#21262d",
+        badge_bg="#161b22",
+        halo="#0d1117",
+        read_edge="#0d1117",
+        group_divider="#30363d",
+        primary="#58a6ff",
+        accent="#f47067",
+        teal="#39c5cf",
+        amber="#e3b341",
+        plum="#bc8cff",
+        neutral="#6e7681",
+        coverage="#58a6ff",
+        strand_forward="#58a6ff",
+        strand_reverse="#30363d",
+        strand_unknown="#484f58",
+        transcript_cds="#58a6ff",
+        transcript_utr="#484f58",
+        transcript_intron="#8b949e",
+        ideogram_band_light="#161b22",
+        ideogram_band_dark="#484f58",
+        ideogram_border="#30363d",
+        ideogram_centromere="#30363d",
+        ideogram_highlight="#f47067",
+        gain="#f47067",
+        loss="#58a6ff",
+        conserved="#39c5cf",
+        accelerated="#f0883e",
+        heatmap_cmap="magma",
+        spine_width=0.85,
         categorical=(
-            "#60a5fa", "#f87171", "#2dd4bf", "#fbbf24", "#a78bfa",
-            "#f472b6", "#4ade80", "#fb923c", "#38bdf8", "#94a3b8",
+            "#58a6ff", "#f47067", "#39c5cf", "#e3b341",
+            "#bc8cff", "#f778ba", "#56d364", "#79c0ff",
         ),
     ),
     "minimal": Theme(
         name="minimal",
         facecolor="#ffffff",
         axes_facecolor="#ffffff",
+        surface="#fafafa",
         text="#18181b",
         text_soft="#52525b",
         tick="#71717a",
-        spine="#d4d4d8",
+        spine="#e4e4e7",
         grid="#f4f4f5",
         badge_bg="#ffffff",
         halo="#ffffff",
         read_edge="#ffffff",
         group_divider="#d4d4d8",
-        coverage="#52525b",
+        primary="#3f3f46",
         accent="#dc2626",
+        teal="#52525b",
+        amber="#71717a",
+        plum="#27272a",
+        neutral="#a1a1aa",
+        coverage="#52525b",
         strand_forward="#d4d4d8",
         strand_reverse="#52525b",
         strand_unknown="#a1a1aa",
         transcript_cds="#27272a",
         transcript_utr="#a1a1aa",
         transcript_intron="#71717a",
+        ideogram_band_light="#f4f4f5",
+        ideogram_band_dark="#71717a",
+        ideogram_border="#a1a1aa",
+        ideogram_centromere="#d4d4d8",
         ideogram_highlight="#dc2626",
+        gain="#dc2626",
+        loss="#3f3f46",
+        conserved="#3f3f46",
+        accelerated="#dc2626",
+        heatmap_cmap="Greys",
         spine_width=0.75,
         categorical=(
-            "#27272a", "#dc2626", "#71717a", "#a1a1aa", "#52525b",
-            "#3f3f46", "#d4d4d8", "#18181b",
+            "#27272a", "#dc2626", "#71717a", "#a1a1aa",
+            "#52525b", "#3f3f46", "#d4d4d8", "#18181b",
         ),
     ),
 }
@@ -271,12 +354,7 @@ def set_theme(theme: Union[str, Theme] = "default") -> Theme:
 
 
 def apply_theme(theme: Optional[Union[str, Theme]] = None) -> Theme:
-    """Apply matplotlib defaults for ``theme`` (defaults to active theme).
-
-    Called at the start of :meth:`igvplot.GenomeView.render` so a single
-    coherent style is used whether you call ``plot_view``, the builder API, or
-    the CLI. Idempotent.
-    """
+    """Apply matplotlib defaults for ``theme`` (defaults to active theme)."""
     t = get_theme(theme)
     mpl.rcParams.update(
         {

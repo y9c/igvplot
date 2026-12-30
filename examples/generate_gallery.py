@@ -343,6 +343,7 @@ def gwas_multiomics():
             mat[ri] += amp * 8.0 * np.exp(-0.5 * ((bx - mu) / sd) ** 2)
         mat[ri] += rng.uniform(0.1, 0.6, size=n_bins)
 
+    t_nat = igvplot.get_theme("nature")
     transcripts = [
         {
             "name": "GENE-201 (canonical)",
@@ -355,14 +356,14 @@ def gwas_multiomics():
             "strand": 1,
             "exons": [(6932, 6975), (7145, 7198)],
             "cds": (6948, 7180),
-            "color": "#00a087",
+            "color": t_nat.teal,
         },
         {
             "name": "GENE-AS1 (antisense)",
             "strand": -1,
             "exons": [(6955, 7010), (7085, 7165)],
             "cds": None,
-            "color": "#8491b4",
+            "color": t_nat.plum,
         },
     ]
 
@@ -388,16 +389,16 @@ def gwas_multiomics():
         )
         .add_lollipop(
             {
-                6962: (0.78, "H3K27ac", "#00a087"),
-                7000: (0.94, "eQTL", "#e64b35"),
-                7020: (-0.65, "Δ3bp", "#3c5488"),
-                7078: (0.58, "m6A", "#e64b35"),
-                7152: (-0.42, "m5C", "#4dbbd5"),
+                6962: (0.78, "H3K27ac", t_nat.teal),
+                7000: (0.94, "eQTL", t_nat.accent),
+                7020: (-0.65, "Δ3bp", t_nat.primary),
+                7078: (0.58, "m6A", t_nat.accent),
+                7152: (-0.42, "m5C", t_nat.plum),
             },
             ylabel="effect",
             weight=1.4,
         )
-        .add_heatmap(mat, row_labels=cell_types, cmap="YlGnBu", weight=2.2)
+        .add_heatmap(mat, row_labels=cell_types, weight=2.2)
         .add_transcripts(transcripts, weight=1.5)
     )
     save(gv, "gallery_gwas_multiomics.png", dpi=130)
@@ -499,11 +500,12 @@ def cancer_epigenome():
         + rng.normal(0, 0.22, region.length)
     )
 
+    t_ed = igvplot.get_theme("editorial")
     domains = [
-        (6942, 7002, "Promoter (H3K4me3)", "#2a9d8f"),
-        (6985, 7038, "CTCF", "#f39c12"),
-        (7055, 7128, "Enhancer (H3K27ac)", "#8e7cc3"),
-        (7148, 7194, "PolyA / 3'UTR", "#e07a5f"),
+        (6942, 7002, "Promoter (H3K4me3)", t_ed.teal),
+        (6985, 7038, "CTCF", t_ed.amber),
+        (7055, 7128, "Enhancer (H3K27ac)", t_ed.plum),
+        (7148, 7194, "PolyA / 3'UTR", t_ed.accent),
     ]
     transcripts = [
         {
@@ -517,7 +519,7 @@ def cancer_epigenome():
             "strand": 1,
             "exons": [(6932, 6975), (7145, 7198)],
             "cds": (6948, 7180),
-            "color": "#2a9d8f",
+            "color": t_ed.teal,
         },
     ]
 
@@ -540,8 +542,8 @@ def cancer_epigenome():
         )
         .add_methylation(
             series=[
-                {"positions": cpg_pos, "beta": beta_norm, "coverage": cov, "label": "Normal", "color": "#4a7db5"},
-                {"positions": cpg_pos, "beta": beta_tum, "coverage": cov, "label": "Tumor", "color": "#e5484d"},
+                {"positions": cpg_pos, "beta": beta_norm, "coverage": cov, "label": "Normal", "color": t_ed.primary},
+                {"positions": cpg_pos, "beta": beta_tum, "coverage": cov, "label": "Tumor", "color": t_ed.accent},
             ],
             ylabel="CpG β",
             weight=1.7,
@@ -551,6 +553,47 @@ def cancer_epigenome():
         .add_transcripts(transcripts, weight=1.3)
     )
     save(gv, "gallery_cancer_epigenome.png", dpi=130)
+
+
+def multipanel():
+    """Side-by-side multi-panel figure composed via igvplot.compose():
+    Panel A (CNV + BAF LOH + Differential coverage) vs Panel B (Reads + Splicing)."""
+    rng = np.random.default_rng(31)
+    region = Region.from_any(HERO_REGION)
+    t_ed = igvplot.get_theme("editorial")
+
+    baf_pos = np.arange(6934, 7198, 4)
+    baf_vals = np.where(
+        (baf_pos >= 7025) & (baf_pos < 7115),
+        np.where(rng.random(baf_pos.size) > 0.5, 0.86, 0.14) + rng.normal(0, 0.04, baf_pos.size),
+        0.5 + rng.normal(0, 0.055, baf_pos.size),
+    )
+    depths_a = 45.0 + 38.0 * np.exp(-0.5 * ((np.arange(region.length) - 70) / 25.0) ** 2)
+    depths_b = 45.0 + 35.0 * np.exp(-0.5 * ((np.arange(region.length) - 185) / 28.0) ** 2)
+
+    tx = [
+        {"name": "GENE-201", "strand": 1, "exons": [(6932, 6975), (7060, 7115), (7145, 7198)], "cds": (6948, 7180)},
+        {"name": "GENE-202", "strand": 1, "exons": [(6932, 6975), (7145, 7198)], "cds": (6948, 7180), "color": t_ed.teal},
+    ]
+
+    v1 = (
+        GenomeView(region=HERO_REGION, reference=REF, show_grid=True, show_coord_header=True)
+        .add_cnv(segments=[(6930, 7025, 0.65), (7025, 7115, -0.58), (7115, 7200, 0.02)], weight=1.4)
+        .add_baf(baf_pos, np.clip(baf_vals, 0.02, 0.98), weight=1.3)
+        .add_coverage_diff(depths_a=depths_a, depths_b=depths_b, labels=("Treated", "Control"), weight=1.4)
+        .add_transcripts(tx, weight=1.2)
+    )
+    v2 = (
+        GenomeView(region=HERO_REGION, reference=REF, show_grid=True, show_coord_header=True)
+        .add_sashimi(BAM, weight=1.2)
+        .add_coverage(BAM, reference=REF, weight=1.3)
+        .add_reads(BAM, reference=REF, color_by="strand", max_reads=65, sample_seed=7, weight=3.2)
+        .add_transcripts(tx, weight=1.2)
+    )
+    mp = igvplot.compose([v1, v2], ncols=2, figsize=(18, 7.2), theme="editorial", panel_labels=True)
+    out = os.path.join(HERE, "gallery_multipanel.png")
+    mp.savefig(out, dpi=120)
+    print("saved examples/gallery_multipanel.png")
 
 
 def main():
@@ -571,6 +614,7 @@ def main():
     base_composition()
     theme_dark()
     cancer_epigenome()
+    multipanel()
     print("done.")
 
 

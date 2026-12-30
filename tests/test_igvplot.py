@@ -1397,3 +1397,80 @@ def test_methylation_cnv_conservation_domains_and_savefig_all(tmp_path):
     # Verify editable vector text in SVG (svg.fonttype = 'none')
     svg_text = (tmp_path / "multi.svg").read_text(encoding="utf-8", errors="ignore")
     assert "<text" in svg_text and "Promoter" in svg_text
+
+
+def test_baf_coverage_diff_and_multipanel_compose(tmp_path):
+    import numpy as np
+    from igvplot import compose
+
+    region = Region.from_any("chrTest:6,930-7,200")
+    pos = np.arange(6940, 7190, 6)
+    baf = np.where(pos < 7060, 0.5, 0.88)
+    da = np.linspace(10.0, 50.0, region.length)
+    db = np.linspace(45.0, 15.0, region.length)
+
+    v1 = (
+        GenomeView(region=region, reference=_data("genome.fa"))
+        .add_baf(pos, baf)
+        .add_coverage_diff(depths_a=da, depths_b=db, normalize=True, labels=("A", "B"))
+    )
+    v2 = (
+        GenomeView(region=region, reference=_data("genome.fa"))
+        .add_coverage(_data("sample.bam"), reference=_data("genome.fa"))
+        .add_reads(_data("sample.bam"), max_reads=25)
+    )
+    out = tmp_path / "composed.png"
+    compose([v1, v2], ncols=2, theme="editorial", title="Paired Panel").savefig(str(out), dpi=60)
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_declarative_toml_and_json_config_and_cli(tmp_path):
+    import json
+    from igvplot import cli, from_config
+
+    bam = _data("sample.bam")
+    ref = _data("genome.fa")
+    gb = _data("annotation.gb")
+
+    toml_cfg = tmp_path / "locus.toml"
+    toml_cfg.write_text(
+        f'region = "chrTest:6,930-7,200"\n'
+        f'reference = "{ref}"\n'
+        f'theme = "nature"\n'
+        f'figsize = [10, 6]\n'
+        f'[[tracks]]\n'
+        f'type = "ideogram"\n'
+        f'chrom_length = 20000\n'
+        f'[[tracks]]\n'
+        f'type = "coverage"\n'
+        f'bam_path = "{bam}"\n'
+        f'[[tracks]]\n'
+        f'type = "reads"\n'
+        f'bam_path = "{bam}"\n'
+        f'max_reads = 30\n'
+        f'[[tracks]]\n'
+        f'type = "features"\n'
+        f'source = "{gb}"\n',
+        encoding="utf-8",
+    )
+    out_toml = tmp_path / "from_toml.png"
+    rc = cli.main(["--config", str(toml_cfg), "-o", str(out_toml), "--dpi", "60"])
+    assert rc == 0 and out_toml.exists() and out_toml.stat().st_size > 0
+
+    json_cfg = tmp_path / "locus.json"
+    json_cfg.write_text(
+        json.dumps(
+            {
+                "region": "chrTest:6,930-7,200",
+                "theme": "minimal",
+                "tracks": [
+                    {"type": "coverage", "bam_path": bam},
+                    {"type": "sites", "sites": {"7000": "C>A"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    out_json = tmp_path / "from_json.png"
+    from_config(json_cfg).savefig(str(out_json), dpi=60)
+    assert out_json.exists() and out_json.stat().st_size > 0

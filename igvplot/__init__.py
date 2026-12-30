@@ -34,6 +34,7 @@ from .bigwig import (
     coverage_from_bedgraph,
     read_bigwig_coverage,
 )
+from .config import from_config
 from .features import load_features
 from .plot import build_legend_items, set_font_size
 from .reads import (
@@ -61,6 +62,8 @@ from .view import (
     IGV,
     AlignmentView,
     GenomeView,
+    MultiPanel,
+    compose,
     plot_view,
     summary,
 )
@@ -75,6 +78,9 @@ __all__ = [
     "GenomeView",
     "IGV",
     "AlignmentView",
+    "MultiPanel",
+    "compose",
+    "from_config",
     "plot_view",
     "summary",
     "fetch_reads",
