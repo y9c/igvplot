@@ -106,9 +106,9 @@ def test_theme_propagates_to_reads_legend_and_legacy_tracks(tmp_path):
         scale_ax = fig.axes[1]
         assert mcolors.to_hex(scale_ax.patches[0].get_facecolor()) == dark.text.lower()
 
-        # BED track should match chr1 <-> 1 and draw the rectangle
+        # BED track should match chr1 <-> 1 and draw a batched PatchCollection
         bed_ax = fig.axes[2]
-        assert len(bed_ax.patches) == 1
+        assert len(bed_ax.collections) == 1
     finally:
         plt.close(fig)
 

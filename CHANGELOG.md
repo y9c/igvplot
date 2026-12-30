@@ -4,6 +4,39 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.7] - 2026-12-31
+
+### Changed
+- **Manuscript-panel publication typography**: raised default font sizes across
+  track labels (`11.2pt` bold), range badges (`8.6pt`), axis ticks (`10.5pt`),
+  isoform/gene/lollipop/domain labels (`9.2–9.8pt` bold), legends (`9.8pt`),
+  panel labels (`18.5pt` bold), and titles (`16.5pt` bold) so figures stay
+  effortlessly legible when embedded in single- or double-column journal panels.
+- **Smart collision-aware label placement**:
+  - `draw_lollipop_track`: automatic 2D horizontal/vertical collision staggering
+    with dotted leader lines and automatic y-axis headroom expansion.
+  - `draw_domains_track`: automatic inside-or-above placement so narrow cCRE /
+    domain capsules never truncate labels.
+  - `draw_sites`: ringed callout pins + bordered pills with generous stacking
+    margins so adjacent site labels never collide.
+- **Modern SnapGene-inspired flat visual craft**:
+  - Studio-tinted track bands (`theme.surface`) with crisp hairline bottom/left
+    rules and precision `AutoMinorLocator(5)` minor ruler ticks.
+  - Clean flat structural bars (`genes`, `isoforms`, `reads`, `ideogram`) with
+    zero artificial glossy bevels, micro-breathing gaps between read rows,
+    zero-moire rendering at high depth (`>100` rows), and zoom-aware 1-bp
+    mismatch bars on wide windows.
+  - Luminous 3-stop vertical gradients on quantitative tracks (`coverage`,
+    `signal`, `gc`) and translucent veils + pill count badges on sashimi and
+    interaction arcs.
+- **Batched matplotlib Collections for speed & compact SVG/PDF**:
+  - Replaced per-element artist loops with `PolyCollection` / `PatchCollection`
+    / `LineCollection` in `draw_base_composition_track`, `draw_sashimi_track`,
+    `draw_base_mod_track`, `draw_sites`, `draw_cnv_track`, `draw_ideogram_track`,
+    `draw_domains_track`, `draw_heatmap_track`, `add_tads`, `add_bed_features`,
+    `add_mod_fraction`, and `add_motifs`, plus `rasterized=True` on bitmap
+    gradient strips.
+
 ## [0.1.6] - 2026-12-31
 
 ### Added

@@ -37,6 +37,7 @@ from .plot import (
     _gradient_area,
     _range_badge,
     _read_exon_blocks,
+    _shade_color,
     _tlabel,
     build_legend_items,
     draw_base_mod_track,
@@ -90,40 +91,37 @@ def _xy(ax) -> Tuple[float, float]:
 
 
 def _style_gene_labels(ax) -> None:
-    """Restyle dna_features_viewer's inline labels to a clean, modern look."""
+    """Restyle dna_features_viewer's inline labels to clean SnapGene-style flat text."""
     t = get_theme()
-    bbox = dict(
-        boxstyle="round,pad=0.14,rounding_size=0.35",
-        facecolor=t.badge_bg,
-        edgecolor=t.spine,
-        linewidth=0.6,
-        alpha=0.92,
-    )
     for txt in ax.texts:
-        txt.set_bbox(bbox)
+        txt.set_bbox(None)
         txt.set_color(t.text)
-        txt.set_fontsize(_fs(11))
+        txt.set_fontsize(_fs(9.6))
+        txt.set_fontweight("bold")
 
 
 def _style_gene_patches(ax, levels: int = 1) -> None:
-    """Tune dna_features_viewer's feature bars: keep per-type colors but
-    thicken bars to fill the track (they default to hairlines) and soften
-    edges."""
-    # The bars are FancyArrowPatches whose thickness is set by
-    # ``mutation_scale`` in display units (~14px per unit at 72 dpi), so we
-    # size them relative to the final axis height.
+    """SnapGene-inspired modern flat gene bars: crisp pastel fill + clean
+    saturated hairline border, zero glossy bevels."""
+    import matplotlib.colors as _mcolors
+
     h_in = ax.get_position().height * ax.figure.get_figheight()
-    fill = 0.62 / max(1, levels)  # bar fills 62% of each stacked band
+    fill = 0.44 / max(1, levels)
     ms = max(1.0, fill * h_in * 72.0 / 14.0)
-    edge_col = get_theme().facecolor
+    t = get_theme()
+    bg_r, bg_g, bg_b = _mcolors.to_rgb(t.facecolor)
+    is_dark = (0.299 * bg_r + 0.587 * bg_g + 0.114 * bg_b) < 0.45
+    fill_alpha = 0.30 if is_dark else 0.24
     for p in ax.patches:
         try:
-            # Keep dfv's per-type color; just soften the edge and thicken
-            p.set_edgecolor(edge_col)
-            p.set_linewidth(0.5)
-            p.set_alpha(0.95)
+            fc = p.get_facecolor()
+            if fc is not None and len(fc) >= 3:
+                rgb = fc[:3]
+                p.set_facecolor((rgb[0], rgb[1], rgb[2], fill_alpha))
+                p.set_edgecolor(_shade_color(rgb, 0.88 if not is_dark else 1.15))
+            p.set_linewidth(1.1)
             p.set_mutation_scale(ms)
-        except (AttributeError, TypeError):
+        except (AttributeError, TypeError, ValueError):
             pass
 
 
@@ -1098,22 +1096,34 @@ class GenomeView:
         import matplotlib.patches as mpatches
 
         def _draw(ax, region):
+            import matplotlib.collections as mcollections
+
             t = get_theme()
             col = color or t.accent
             half_w = max(2.0, region.length * 0.008)
+            segs = []
+            tris = []
             for b in boundaries:
                 b = float(b)
                 if not (region.start <= b < region.end):
                     continue
-                ax.axvline(b, color=col, ls=(0, (2, 2)), lw=0.9, alpha=0.6, zorder=2)
-                ax.add_patch(
+                segs.append([(b, -0.2), (b, 1.0)])
+                tris.append(
                     mpatches.Polygon(
                         [[b - half_w, 0.0], [b + half_w, 0.0], [b, 1.0]],
                         closed=True,
-                        facecolor=col,
-                        edgecolor="none",
-                        alpha=0.85,
-                        zorder=3,
+                    )
+                )
+            if segs:
+                ax.add_collection(
+                    mcollections.LineCollection(
+                        segs, colors=col, linestyles=(0, (2, 2)), linewidths=0.9, alpha=0.6, zorder=2
+                    )
+                )
+            if tris:
+                ax.add_collection(
+                    mcollections.PatchCollection(
+                        tris, facecolor=col, edgecolor="none", alpha=0.85, zorder=3
                     )
                 )
             ax.axhline(0, color=t.spine, lw=0.8, zorder=1)  # baseline
@@ -1169,8 +1179,11 @@ class GenomeView:
         features = _parse_bed_features(bed_path)
 
         def _draw(ax, region):
+            import matplotlib.collections as mcollections
+
             t = get_theme()
             col = color or t.neutral
+            rects = []
             for chrom, s, e, name, score in features:
                 if not _contig_matches(chrom, region.chrom):
                     continue
@@ -1179,14 +1192,15 @@ class GenomeView:
                 if e <= s:
                     continue
                 h = min(1.0, 0.2 + float(score or 0) / 1000.0) if score is not None else 0.6
-                ax.add_patch(
-                    mpatches.Rectangle(
-                        (s, 0), e - s, h, facecolor=col, edgecolor=t.facecolor,
-                        lw=0.4, zorder=2,
-                    )
-                )
+                rects.append(mpatches.Rectangle((s, 0), e - s, h))
                 if name:
                     ax.text(s, h + 0.05, name, ha="left", va="bottom", fontsize=_fs(9), color=t.text_soft)
+            if rects:
+                ax.add_collection(
+                    mcollections.PatchCollection(
+                        rects, facecolor=col, edgecolor=t.facecolor, linewidths=0.4, zorder=2
+                    )
+                )
             ax.set_xlim(region.start, region.end)
             ax.set_ylim(0, 1.15)
             ax.set_yticks([])
@@ -1539,8 +1553,9 @@ class GenomeView:
                 if float(clean.min()) >= 0:
                     _gradient_area(ax, x, clean, col, zorder=1)
                 else:
-                    ax.fill_between(edges, y_step, step="post", color=col, alpha=0.4, lw=0, zorder=1)
-                ax.step(edges, y_step, where="post", color=col, lw=1.0, zorder=2)
+                    ax.fill_between(edges, y_step, step="post", color=col, alpha=0.28, lw=0, zorder=1)
+                ax.step(edges, y_step, where="post", color=col, lw=2.6, alpha=0.14, zorder=2)
+                ax.step(edges, y_step, where="post", color=col, lw=1.25, zorder=3)
             lo = min(0.0, float(finite.min())) if finite.size else 0.0
             hi = float(ymax) if ymax is not None else (float(finite.max()) if finite.size else 1.0)
             ax.set_ylim(min(lo, hi), max(hi, 1e-9))
@@ -1600,7 +1615,8 @@ class GenomeView:
             x_arr = np.asarray(xs, dtype=float)
             y_arr = np.asarray(gcs, dtype=float)
             _gradient_area(ax, x_arr, y_arr, col, zorder=1)
-            ax.step(x_arr, y_arr, where="mid", color=col, lw=1.0, zorder=2)
+            ax.step(x_arr, y_arr, where="mid", color=col, lw=2.6, alpha=0.14, zorder=2)
+            ax.step(x_arr, y_arr, where="mid", color=col, lw=1.2, zorder=3)
             ax.set_xlim(region.start, region.end)
             ax.set_ylim(0, 100)
             ax.set_yticks([])
@@ -1688,16 +1704,22 @@ class GenomeView:
         import matplotlib.patches as mpatches
 
         def _draw(ax, region):
+            import matplotlib.collections as mcollections
+
             col = color or get_theme().accent
             parsed = self._parse_mod_fraction_entries(sites, default_color=col)
+            rects = []
+            rect_cols = []
             for pos, (frac, site_color) in parsed.items():
                 if not region.overlaps(pos, pos + 1):
                     continue
                 frac = max(0.0, min(float(ymax), frac))
-                ax.add_patch(
-                    mpatches.Rectangle(
-                        (pos + 0.15, 0), 0.7, frac,
-                        facecolor=site_color, edgecolor="none", alpha=0.9, zorder=2,
+                rects.append(mpatches.Rectangle((pos + 0.15, 0), 0.7, frac))
+                rect_cols.append(site_color)
+            if rects:
+                ax.add_collection(
+                    mcollections.PatchCollection(
+                        rects, facecolors=rect_cols, edgecolor="none", alpha=0.9, zorder=2
                     )
                 )
             ax.set_xlim(region.start, region.end)
@@ -1848,13 +1870,15 @@ class GenomeView:
                 break
 
         def _draw(ax, region):
+            import matplotlib.collections as mcollections
             import matplotlib.patches as mpatches
+
             col = color or get_theme().plum
-            for pos, ln in hits:
-                ax.add_patch(
-                    mpatches.Rectangle(
-                        (pos, 0.05), ln, 0.55,
-                        facecolor=col, edgecolor="none", alpha=0.9, zorder=2,
+            rects = [mpatches.Rectangle((pos, 0.05), ln, 0.55) for pos, ln in hits]
+            if rects:
+                ax.add_collection(
+                    mcollections.PatchCollection(
+                        rects, facecolor=col, edgecolor="none", alpha=0.9, zorder=2
                     )
                 )
             ax.set_xlim(region.start, region.end)
@@ -2181,6 +2205,7 @@ class GenomeView:
         axes: List = []
         shared_axes: List = []
         shared_anchor = None
+        _TRANSPARENT_KINDS = {"ideogram", "spacer", "scale", "sequence"}
         for i, track in enumerate(self.tracks):
             if track.shared_x:
                 ax = fig.add_subplot(gs[i], sharex=shared_anchor)
@@ -2189,7 +2214,9 @@ class GenomeView:
                 shared_axes.append(ax)
             else:
                 ax = fig.add_subplot(gs[i])
-            ax.set_facecolor(theme.axes_facecolor)
+            ax.set_facecolor(
+                theme.facecolor if track.kind in _TRANSPARENT_KINDS else theme.surface
+            )
             axes.append(ax)
             track.render(ax, region)
 
@@ -2216,10 +2243,13 @@ class GenomeView:
             for ax in shared_axes[:-1]:
                 ax.tick_params(axis="x", which="both", bottom=False, labelbottom=False, length=0)
                 ax.spines["top"].set_visible(False)
-                ax.spines["bottom"].set_visible(False)
                 ax.spines["right"].set_visible(False)
+                ax.spines["bottom"].set_visible(True)
+                ax.spines["bottom"].set_color(theme.spine)
+                ax.spines["bottom"].set_linewidth(0.55)
                 ax.spines["left"].set_visible(True)
                 ax.spines["left"].set_color(theme.spine)
+                ax.spines["left"].set_linewidth(0.75)
                 ax.set_xlim(region.start, region.end)
                 if self.show_grid:
                     ax.xaxis.grid(True, color=theme.grid, lw=0.6, zorder=0)
@@ -2232,17 +2262,22 @@ class GenomeView:
             bottom.spines["bottom"].set_visible(True)
             bottom.spines["left"].set_color(theme.spine)
             bottom.spines["bottom"].set_color(theme.spine)
+            bottom.spines["bottom"].set_linewidth(0.9)
 
             bottom.set_xlim(region.start, region.end)
             if lay.show_ruler:
                 bottom.xaxis.set_major_locator(_OneBasedLocator(nbins=lay.ruler_nbins, integer=True))
+                bottom.xaxis.set_minor_locator(mticker.AutoMinorLocator(5))
                 fmt = mticker.FuncFormatter(lambda x, p: f"{int(round(x)) + 1:,}")
                 bottom.xaxis.set_major_formatter(fmt)
                 bottom.tick_params(
-                    axis="x", which="both", bottom=True, labelbottom=True, length=3.5, colors=theme.tick
+                    axis="x", which="major", bottom=True, labelbottom=True, length=4.2, width=0.9, colors=theme.tick
+                )
+                bottom.tick_params(
+                    axis="x", which="minor", bottom=True, labelbottom=False, length=2.2, width=0.6, colors=theme.spine
                 )
                 bottom.set_xlabel(
-                    f"{region.chrom} position (1-based)", fontsize=_fs(12), color=theme.text_soft
+                    f"{region.chrom} position (1-based)", fontsize=_fs(12.0), weight="bold", color=theme.text_soft, labelpad=6
                 )
             else:
                 bottom.tick_params(axis="x", which="both", bottom=False, labelbottom=False, length=0)
@@ -2269,7 +2304,7 @@ class GenomeView:
                     loc="lower right",
                     bbox_to_anchor=(right_edge, top + 0.012),
                     frameon=False,
-                    fontsize=_fs(8.5),
+                    fontsize=_fs(9.8),
                     labelcolor=theme.text_soft,
                     handlelength=1.1,
                     handleheight=0.75,
@@ -2284,7 +2319,7 @@ class GenomeView:
                     loc="lower right",
                     bbox_to_anchor=(1.0, 1.04),
                     frameon=False,
-                    fontsize=_fs(8.0),
+                    fontsize=_fs(9.2),
                     labelcolor=theme.text_soft,
                     handlelength=1.0,
                     handleheight=0.7,
@@ -2318,7 +2353,13 @@ class GenomeView:
             )
         if self._title:
             if hasattr(fig, "suptitle"):
-                fig.suptitle(self._title, fontsize=_fs(15.5), y=lay.title_y, color=theme.text)
+                fig.suptitle(
+                    self._title,
+                    fontsize=_fs(16.5),
+                    weight="bold",
+                    y=lay.title_y,
+                    color=theme.text,
+                )
         if self.panel_label:
             fig.text(
                 lay.panel_label_x,
@@ -2326,7 +2367,7 @@ class GenomeView:
                 str(self.panel_label),
                 ha="left",
                 va="top",
-                fontsize=_fs(16.0),
+                fontsize=_fs(18.5),
                 weight="bold",
                 color=theme.text,
             )
@@ -2340,7 +2381,7 @@ class GenomeView:
                 coord_txt,
                 ha="left",
                 va="bottom",
-                fontsize=_fs(8.8),
+                fontsize=_fs(10.0),
                 color=theme.text_soft,
             )
         return fig

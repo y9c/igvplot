@@ -109,7 +109,7 @@ def _fs(size):
     return size * _FONT_SCALE
 
 
-def _tlabel(ax, text: str, fontsize: float = 10.5) -> None:
+def _tlabel(ax, text: str, fontsize: float = 11.2) -> None:
     """Modern horizontal track label (pyGenomeTracks-style), left of the axis."""
     t = get_theme()
     ax.set_ylabel(
@@ -118,7 +118,9 @@ def _tlabel(ax, text: str, fontsize: float = 10.5) -> None:
         ha="right",
         va="center",
         fontsize=_fs(fontsize),
-        color=t.text_soft,
+        weight="bold",
+        color=t.text,
+        labelpad=10,
     )
 
 
@@ -139,31 +141,41 @@ def _range_badge(ax, lo: float, hi: float, suffix: str = "") -> None:
     """Draw a minimal IGV-style data-range badge (e.g. ``[0 - 42]``) in the
     upper-left corner of a quantitative track."""
     t = get_theme()
-    text = f"[{_format_scale_val(lo)} - {_format_scale_val(hi)}{suffix}]"
+    text = f"[{_format_scale_val(lo)} – {_format_scale_val(hi)}{suffix}]"
     ax.text(
-        0.006,
-        0.92,
+        0.007,
+        0.91,
         text,
         transform=ax.transAxes,
         ha="left",
         va="top",
-        fontsize=_fs(7.5),
+        fontsize=_fs(8.6),
         color=t.text_soft,
         bbox=dict(
-            boxstyle="round,pad=0.12,rounding_size=0.25",
+            boxstyle="round,pad=0.20,rounding_size=0.3",
             facecolor=t.badge_bg,
-            edgecolor="none",
-            alpha=0.78,
+            edgecolor=t.spine,
+            linewidth=0.55,
+            alpha=0.90,
         ),
         zorder=8,
     )
 
 
+def _shade_color(color: str, factor: float = 0.78) -> Tuple[float, float, float]:
+    """Return a slightly darker (factor < 1) or lighter (factor > 1) RGB tuple."""
+    r, g, b = mcolors.to_rgb(color)
+    if factor >= 1.0:
+        f = factor - 1.0
+        return (min(1.0, r + (1.0 - r) * f), min(1.0, g + (1.0 - g) * f), min(1.0, b + (1.0 - b) * f))
+    return (max(0.0, r * factor), max(0.0, g * factor), max(0.0, b * factor))
+
+
 def _gradient_area(ax, x: np.ndarray, y: np.ndarray, color: str, zorder: int = 1) -> None:
-    """Fill the stepped area under ``y`` with a soft vertical colour gradient.
+    """Fill the stepped area under ``y`` with a luminous 3-stop vertical gradient.
 
     Builds a step-mid polygon from the profile and clips a vertical gradient
-    image to it — a subtle, modern look versus a flat translucent fill.
+    image to it — airy near the baseline and rich toward the crown.
     """
     from matplotlib.patches import PathPatch
     from matplotlib.path import Path
@@ -194,7 +206,11 @@ def _gradient_area(ax, x: np.ndarray, y: np.ndarray, color: str, zorder: int = 1
     grad = np.linspace(0.0, 1.0, 256).reshape(-1, 1)
     cmap = mcolors.LinearSegmentedColormap.from_list(
         "_igvplot_area",
-        [(rgba[0], rgba[1], rgba[2], 0.25), (rgba[0], rgba[1], rgba[2], 0.88)],
+        [
+            (0.0, (rgba[0], rgba[1], rgba[2], 0.05)),
+            (0.45, (rgba[0], rgba[1], rgba[2], 0.26)),
+            (1.0, (rgba[0], rgba[1], rgba[2], 0.64)),
+        ],
     )
     ax.imshow(
         grad,
@@ -205,6 +221,7 @@ def _gradient_area(ax, x: np.ndarray, y: np.ndarray, color: str, zorder: int = 1
         zorder=zorder,
         interpolation="bilinear",
         clip_path=patch,
+        rasterized=True,
     )
 
 
@@ -759,7 +776,7 @@ def draw_read_track(
     color_by: str = "strand",
     colormap: str = "viridis",
     link_mates: bool = False,
-    mate_color: str = "#444444",
+    mate_color: Optional[str] = None,
     group_by: str = "none",
     show_soft_clips: bool = False,
     soft_clip_color: str = "#7f8c8d",
@@ -800,10 +817,7 @@ def draw_read_track(
     squished = display_mode == "squished"
     full = display_mode == "full"
     show_letters = paint_base_letters and not squished
-    # Opaque reads that fill their row: no translucent seams, no white gaps
-    # between rows, so the pile reads as smooth IGV-style bands.
-    row_half = 0.5 if not squished else 0.22
-    body_alpha = 0.5 if squished else body_alpha
+    body_alpha = 0.55 if squished else body_alpha
 
     group_keys = [_read_group_key(r, group_by) for r in reads] if group_by != "none" else None
     sort_keys = [_read_sort_value(r, sort_by, sort_base_pos) for r in reads]
@@ -861,9 +875,25 @@ def draw_read_track(
 
     n_used = len(used_rows) if used_rows else 0
 
-    # Adaptive font sizing: keep base letters legible and prevent vertical
-    # overlap when many read rows are packed into a track.
+    # Micro-breathing gap between read rows so dense pileups stay sculpted
+    # instead of fusing into a heavy solid slab, while preserving compactness.
+    if squished:
+        row_half = 0.24
+    elif n_used <= 45:
+        row_half = 0.36
+    elif n_used <= 100:
+        row_half = 0.39
+    else:
+        row_half = 0.42
+    # Avoid dark per-read outlines on ultra-dense pileups (>100 rows) where
+    # sub-pixel strokes create diagonal moire interference.
+    dense_pileup = n_used > 100
+
+    # Adaptive font sizing + zoom-aware mismatch rendering: when zoomed out
+    # (col_w_pts < 4.2pt), draw mismatches as crisp 1-bp vertical bars (true
+    # IGV style) instead of overlapping letter blobs.
     eff_base_fs = _fs(base_fontsize)
+    col_w_pts = float("inf")
     if n_used > 0 and (show_all_bases or show_letters):
         try:
             bbox_in = ax.get_position()
@@ -875,13 +905,16 @@ def draw_read_track(
                 max_fs = min(row_h_pts * 0.78, col_w_pts * 1.15)
                 eff_base_fs = max(3.5, min(eff_base_fs, max_fs))
             else:
-                # For sparse mismatches, clamp primarily by row height
-                eff_base_fs = max(4.5, min(eff_base_fs, row_h_pts * 0.85))
+                eff_base_fs = max(4.5, min(eff_base_fs, row_h_pts * 0.82))
         except Exception:
             pass
+    mism_as_bars = (not show_all_bases) and show_letters and (col_w_pts < 4.2)
 
     body_patches: List[mpatches.Rectangle] = []
     body_facecolors: List = []
+    body_edgecolors: List = []
+    mism_bar_patches: List[mpatches.Rectangle] = []
+    mism_bar_colors: List = []
     clip_patches: List[mpatches.Rectangle] = []
     highlight_patches: List[mpatches.Rectangle] = []
     intron_segs: List[List[Tuple[float, float]]] = []
@@ -926,11 +959,13 @@ def draw_read_track(
             # reads are drawn as their exon blocks, with a thin line across the
             # intron so the junction is visible (IGV style).
             blocks = _read_exon_blocks(r, s, e)
+            edge_col = _shade_color(body_color, 0.84)
             for bs, be in blocks:
                 body_patches.append(
                     mpatches.Rectangle((bs, row - row_half), be - bs, 2 * row_half)
                 )
                 body_facecolors.append(body_color)
+                body_edgecolors.append(edge_col)
 
             # thin connector across each intron so a spliced read stays one unit
             if len(blocks) > 1:
@@ -1025,23 +1060,30 @@ def draw_read_track(
                             zorder=6,
                         )
             elif show_letters:
-                # Mismatch-only view: coloured letters at positions differing from
-                # the reference.
+                # Mismatch-only view: crisp 1-bp bars when zoomed out, coloured
+                # letters with subtle legibility halo when zoomed in.
                 for pos, base in sorted(r.mismatches.items()):
                     if s <= pos < e:
-                        ax.text(
-                            pos + 0.5,
-                            row,
-                            base,
-                            ha="center",
-                            va="center",
-                            fontsize=eff_base_fs,
-                            color=_mismatch_letter_color(
-                                region.chrom, pos, base, base_colors, ref_obj, mismatch_colors
-                            ),
-                            weight="bold",
-                            zorder=6,
+                        mcol = _mismatch_letter_color(
+                            region.chrom, pos, base, base_colors, ref_obj, mismatch_colors
                         )
+                        if mism_as_bars:
+                            mism_bar_patches.append(
+                                mpatches.Rectangle((pos, row - row_half), 1.0, 2 * row_half)
+                            )
+                            mism_bar_colors.append(mcol)
+                        else:
+                            ax.text(
+                                pos + 0.5,
+                                row,
+                                base,
+                                ha="center",
+                                va="center",
+                                fontsize=eff_base_fs,
+                                color=mcol,
+                                weight="bold",
+                                zorder=6,
+                            )
     finally:
         if owned_ref and ref_obj is not None:
             ref_obj.close()
@@ -1058,15 +1100,24 @@ def draw_read_track(
             )
         )
     if body_patches:
-        t = get_theme()
         ax.add_collection(
             mcollections.PatchCollection(
                 body_patches,
                 facecolors=body_facecolors,
-                edgecolor=t.read_edge,
-                linewidth=0.25,
+                edgecolors="none" if dense_pileup else body_edgecolors,
+                linewidth=0.0 if dense_pileup else 0.35,
                 alpha=body_alpha,
                 zorder=2,
+            )
+        )
+    if mism_bar_patches:
+        ax.add_collection(
+            mcollections.PatchCollection(
+                mism_bar_patches,
+                facecolors=mism_bar_colors,
+                edgecolor="none",
+                alpha=0.95,
+                zorder=4,
             )
         )
     if intron_segs:
@@ -1140,20 +1191,21 @@ def draw_read_track(
                 right_rev_x.append(xr)
                 right_rev_y.append(yr)
         if mate_segs:
+            eff_mate_col = mate_color or get_theme().neutral
             ax.add_collection(
                 mcollections.LineCollection(
-                    mate_segs, colors=mate_color, linewidths=1.0, alpha=0.85, zorder=1
+                    mate_segs, colors=eff_mate_col, linewidths=0.72, alpha=0.52, zorder=1
                 )
             )
-            ms = max(2.5, min(4.5, eff_base_fs * 0.45))
+            ms = max(2.0, min(3.4, eff_base_fs * 0.36))
             if left_fwd_x:
-                ax.plot(left_fwd_x, left_fwd_y, ls="none", marker=">", ms=ms, color=mate_color, zorder=2)
+                ax.plot(left_fwd_x, left_fwd_y, ls="none", marker=">", ms=ms, color=eff_mate_col, alpha=0.72, zorder=2)
             if left_rev_x:
-                ax.plot(left_rev_x, left_rev_y, ls="none", marker="<", ms=ms, color=mate_color, zorder=2)
+                ax.plot(left_rev_x, left_rev_y, ls="none", marker="<", ms=ms, color=eff_mate_col, alpha=0.72, zorder=2)
             if right_fwd_x:
-                ax.plot(right_fwd_x, right_fwd_y, ls="none", marker="<", ms=ms, color=mate_color, zorder=2)
+                ax.plot(right_fwd_x, right_fwd_y, ls="none", marker="<", ms=ms, color=eff_mate_col, alpha=0.72, zorder=2)
             if right_rev_x:
-                ax.plot(right_rev_x, right_rev_y, ls="none", marker=">", ms=ms, color=mate_color, zorder=2)
+                ax.plot(right_rev_x, right_rev_y, ls="none", marker=">", ms=ms, color=eff_mate_col, alpha=0.72, zorder=2)
 
     if n_used:
         ax.set_ylim(n_used - 0.5, -0.5)  # row 0 on top
@@ -1196,7 +1248,7 @@ def draw_read_track(
                     transform=trans_y,
                     ha="left",
                     va="top",
-                    fontsize=_fs(7.2),
+                    fontsize=_fs(8.4),
                     color=t.text_soft,
                     bbox=dict(
                         boxstyle="round,pad=0.12,rounding_size=0.25",
@@ -1234,11 +1286,13 @@ def draw_coverage_track(
     vals = np.nan_to_num(np.asarray(depths, dtype=float))
     x = np.arange(region.start, region.end, dtype=float) + 0.5
 
-    # soft vertical gradient under the stepped depth profile
+    # luminous 3-stop vertical gradient + dual-stroke crown
     if n:
         _gradient_area(ax, x, vals, fill_color, zorder=1)
         edges = np.arange(region.start, region.end + 1, dtype=float)
-        ax.step(edges, np.append(vals, vals[-1]), where="post", color=fill_color, lw=1.0, zorder=2)
+        y_step = np.append(vals, vals[-1])
+        ax.step(edges, y_step, where="post", color=fill_color, lw=2.8, alpha=0.14, zorder=2)
+        ax.step(edges, y_step, where="post", color=fill_color, lw=1.25, zorder=3)
     max_val = float(vals.max()) if n else 0.0
     top = float(ymax) if ymax is not None else max(max_val, 1.0)
     ax.set_ylim(0, max(top, 1e-9))
@@ -1355,6 +1409,12 @@ def draw_sashimi_track(
     max_count = max(max(cnt for _, _, cnt in items), 1)
     largest_span = max(e - s for s, e, _ in items)
     lw_min, lw_max = thickness
+    t_cur = get_theme()
+    veil_patches: List[mpatches.PathPatch] = []
+    glow_patches: List[mpatches.PathPatch] = []
+    glow_lws: List[float] = []
+    arc_patches: List[mpatches.PathPatch] = []
+    arc_lws: List[float] = []
 
     for i, (s, e, cnt) in enumerate(items):
         span = e - s
@@ -1383,31 +1443,65 @@ def draw_sashimi_track(
             mpl.path.Path.CURVE4,
             mpl.path.Path.CURVE4,
         ]
-        patch = mpl.patches.PathPatch(
-            mpl.path.Path(verts, codes),
-            facecolor="none",
-            lw=lw,
-            edgecolor=arc_color,
-            alpha=0.9,
-            capstyle="round",
-            zorder=2,
-        )
-        ax.add_patch(patch)
+        path = mpl.path.Path(verts, codes)
+        veil_patches.append(mpatches.PathPatch(path))
+        glow_patches.append(mpatches.PathPatch(path))
+        glow_lws.append(lw + 2.8)
+        arc_patches.append(mpatches.PathPatch(path))
+        arc_lws.append(lw)
 
         ax.text(
             (s + e) / 2.0,
-            h + max_height * 0.05,
+            h + max_height * 0.04,
             str(cnt),
             ha="center",
             va="bottom",
-            fontsize=_fs(label_fontsize),
+            fontsize=_fs(max(9.2, label_fontsize)),
             color=arc_color,
             weight="bold",
-            path_effects=[mpatheffects.withStroke(linewidth=2.2, foreground=get_theme().halo)],
-            zorder=3,
+            bbox=dict(
+                boxstyle="round,pad=0.18,rounding_size=0.35",
+                facecolor=t_cur.badge_bg,
+                edgecolor=mcolors.to_rgba(arc_color, 0.38),
+                linewidth=0.6,
+                alpha=0.94,
+            ),
+            zorder=4,
         )
 
-    ax.set_ylim(-0.04, max_height * 1.24)
+    if veil_patches:
+        ax.add_collection(
+            mcollections.PatchCollection(
+                veil_patches,
+                facecolor=mcolors.to_rgba(arc_color, 0.045),
+                edgecolor="none",
+                zorder=1,
+            )
+        )
+        ax.add_collection(
+            mcollections.PatchCollection(
+                glow_patches,
+                facecolor="none",
+                edgecolor=arc_color,
+                linewidths=glow_lws,
+                alpha=0.14,
+                capstyle="round",
+                zorder=1.8,
+            )
+        )
+        ax.add_collection(
+            mcollections.PatchCollection(
+                arc_patches,
+                facecolor="none",
+                edgecolor=arc_color,
+                linewidths=arc_lws,
+                alpha=0.92,
+                capstyle="round",
+                zorder=2,
+            )
+        )
+
+    ax.set_ylim(-0.04, max_height * 1.32)
     ax.set_yticks([])
     _tlabel(ax, "junction")
     return max_height
@@ -1520,28 +1614,56 @@ def draw_interaction_arc(
         mpl.path.Path.CURVE4,
         mpl.path.Path.CURVE4,
     ]
+    path = mpl.path.Path(verts, codes)
     ax.add_patch(
         mpl.patches.PathPatch(
-            mpl.path.Path(verts, codes),
+            path,
+            facecolor=mcolors.to_rgba(color, 0.04),
+            edgecolor="none",
+            zorder=1,
+        )
+    )
+    ax.add_patch(
+        mpl.patches.PathPatch(
+            path,
             facecolor="none",
-            lw=1.6,
+            lw=4.2,
             edgecolor=color,
-            alpha=0.9,
+            alpha=0.14,
+            capstyle="round",
+            zorder=1.8,
+        )
+    )
+    ax.add_patch(
+        mpl.patches.PathPatch(
+            path,
+            facecolor="none",
+            lw=1.7,
+            edgecolor=color,
+            alpha=0.92,
+            capstyle="round",
             zorder=2,
         )
     )
     if strength > 1.5:
+        t_cur = get_theme()
         ax.text(
             (s + e) / 2.0,
             h + max_height * 0.04,
             f"{strength:.0f}",
             ha="center",
             va="bottom",
-            fontsize=_fs(label_fontsize - 2),
+            fontsize=_fs(max(7.6, label_fontsize - 1.6)),
             color=color,
             weight="bold",
-            path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground=get_theme().halo)],
-            zorder=3,
+            bbox=dict(
+                boxstyle="round,pad=0.15,rounding_size=0.35",
+                facecolor=t_cur.badge_bg,
+                edgecolor=mcolors.to_rgba(color, 0.35),
+                linewidth=0.55,
+                alpha=0.92,
+            ),
+            zorder=4,
         )
 
 
@@ -1563,27 +1685,38 @@ def draw_base_mod_track(
         ax.axis("off")
         return
     ax.axhline(0.0, color=get_theme().spine, lw=0.7, zorder=1)
+    fwd_x, fwd_y, fwd_c = [], [], []
+    rev_x, rev_y, rev_c = [], [], []
+    halo_pe = [mpatheffects.withStroke(linewidth=2.0, foreground=get_theme().halo)]
     for pos, vals in sorted(mods.items()):
         if not region.overlaps(pos, pos + 1):
             continue
         strand, label, color = vals
         is_fwd = strand >= 0
-        marker = "^" if is_fwd else "v"
-        ymark = 0.22 if is_fwd else -0.22
-        ytext = 0.50 if is_fwd else -0.50
-        ax.scatter([pos + 0.5], [ymark], marker=marker, c=[color], s=marker_size * 0.72, zorder=4)
+        if is_fwd:
+            fwd_x.append(pos + 0.5)
+            fwd_y.append(0.22)
+            fwd_c.append(color)
+        else:
+            rev_x.append(pos + 0.5)
+            rev_y.append(-0.22)
+            rev_c.append(color)
         ax.text(
             pos + 0.5,
-            ytext,
+            0.50 if is_fwd else -0.50,
             label,
             ha="center",
             va="bottom" if is_fwd else "top",
             fontsize=_fs(max(8.0, label_fontsize - 1.0)),
             color=color,
             weight="bold",
-            path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground=get_theme().halo)],
+            path_effects=halo_pe,
             zorder=5,
         )
+    if fwd_x:
+        ax.scatter(fwd_x, fwd_y, marker="^", c=fwd_c, s=marker_size * 0.72, zorder=4)
+    if rev_x:
+        ax.scatter(rev_x, rev_y, marker="v", c=rev_c, s=marker_size * 0.72, zorder=4)
     ax.set_xlim(region.start, region.end)
     ax.set_ylim(-1.18, 1.18)
     ax.set_yticks([])
@@ -1620,27 +1753,33 @@ def draw_sites(
         axwidth_pts = max(float(pos_box.width * ax.figure.get_figwidth() * 72.0), 1.0)
         axheight_pts = max(float(pos_box.height * ax.figure.get_figheight() * 72.0), 1.0)
 
-    # measured width in data units + a padded margin so close sites do not
-    # get packed onto the same label row
-    pad_pts = label_fontsize * 0.6
+    # measured width in data units + generous pill margin so close site pills
+    # automatically stack onto clean levels and never overlap
+    eff_site_fs = _fs(max(9.5, label_fontsize))
+    pad_pts = eff_site_fs * 1.25
 
     def label_width_data(label: str) -> float:
         if renderer is not None:
-            t = ax.text(0, 0, label, fontsize=_fs(label_fontsize))
-            w_pts = t.get_window_extent(renderer=renderer).width + pad_pts
-            t.remove()
+            t_tmp = ax.text(0, 0, label, fontsize=eff_site_fs, weight="bold")
+            w_pts = t_tmp.get_window_extent(renderer=renderer).width + pad_pts
+            t_tmp.remove()
         else:
-            w_pts = len(str(label)) * _fs(label_fontsize) * 0.62 + pad_pts
+            w_pts = len(str(label)) * eff_site_fs * 0.66 + pad_pts
         return w_pts * (x1 - x0) / axwidth_pts
 
     # Position labels in axes-fraction y above the top track so inverted axes
     # (e.g. reads) or tiny/huge y-scales never misplace site annotations.
     trans = ax.get_xaxis_transform()
-    line_step_ax = (_fs(label_fontsize) * 1.45) / axheight_pts
-    base_y_ax = 1.0 + max(0.06, (_fs(label_fontsize) * 0.5) / axheight_pts)
+    line_step_ax = (eff_site_fs * 1.65) / axheight_pts
+    base_y_ax = 1.0 + max(0.07, (eff_site_fs * 0.55) / axheight_pts)
 
     # level -> rightmost occupied data x on that label row
     row_rights: List[float] = []
+    line_segs: List[List[Tuple[float, float]]] = []
+    line_cols: List[str] = []
+    pin_x: List[float] = []
+    pin_y: List[float] = []
+    pin_cols: List[str] = []
 
     for pos, label in items:
         cx = pos + 0.5
@@ -1663,30 +1802,55 @@ def draw_sites(
             row_rights[level] = max(row_rights[level], cx + half)
 
         y = base_y_ax + level * line_step_ax
-        for a in axes:
-            a.axvline(cx, color=scolor, ls=(0, (2, 2)), lw=0.9, zorder=0, alpha=0.55)
-        ax.plot(
-            cx,
-            y,
-            marker="o",
-            ms=3.0,
-            color=scolor,
-            transform=trans,
-            clip_on=False,
-            zorder=8,
-            alpha=0.9,
-        )
+        line_segs.append([(cx, 0.0), (cx, 1.0)])
+        line_cols.append(scolor)
+        pin_x.append(cx)
+        pin_y.append(y)
+        pin_cols.append(scolor)
         ax.text(
             cx,
-            y + line_step_ax * 0.15,
+            y + line_step_ax * 0.22,
             label,
             ha="center",
             va="bottom",
-            fontsize=_fs(label_fontsize),
+            fontsize=eff_site_fs,
             color=lcolor,
+            weight="bold",
             transform=trans,
             clip_on=False,
-            path_effects=[mpatheffects.withStroke(linewidth=2.2, foreground=get_theme().halo)],
-            zorder=7,
+            bbox=dict(
+                boxstyle="round,pad=0.18,rounding_size=0.35",
+                facecolor=t.badge_bg,
+                edgecolor=mcolors.to_rgba(scolor, 0.38),
+                linewidth=0.6,
+                alpha=0.94,
+            ),
+            zorder=9,
+        )
+
+    if line_segs:
+        for a in axes:
+            a.add_collection(
+                mcollections.LineCollection(
+                    line_segs,
+                    colors=line_cols,
+                    linestyles=(0, (2.5, 2.5)),
+                    linewidths=0.85,
+                    alpha=0.50,
+                    transform=a.get_xaxis_transform(),
+                    zorder=0.5,
+                )
+            )
+        ax.scatter(
+            pin_x,
+            pin_y,
+            s=22,
+            c=pin_cols,
+            edgecolors=t.facecolor,
+            linewidths=1.0,
+            transform=trans,
+            clip_on=False,
+            zorder=8,
+            alpha=0.95,
         )
 
