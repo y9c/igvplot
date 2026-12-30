@@ -36,6 +36,7 @@ from .bigwig import (
 )
 from .config import from_config
 from .features import load_features
+from .layout import LayoutConfig
 from .plot import build_legend_items, set_font_size
 from .reads import (
     BASE_COLORS,
@@ -49,6 +50,14 @@ from .reads import (
     variant_allele_fraction,
 )
 from .region import Region
+from .registry import (
+    Track,
+    TrackRegistry,
+    get_track,
+    list_tracks,
+    register_track,
+    unregister_track,
+)
 from .theme import (
     FEATURE_COLORS,
     THEMES,
@@ -56,6 +65,7 @@ from .theme import (
     apply_theme,
     get_theme,
     list_themes,
+    register_theme,
     set_theme,
 )
 from .view import (
@@ -91,10 +101,18 @@ __all__ = [
     "load_features",
     "build_legend_items",
     "set_font_size",
+    "LayoutConfig",
+    "Track",
+    "TrackRegistry",
+    "register_track",
+    "unregister_track",
+    "get_track",
+    "list_tracks",
     "Theme",
     "THEMES",
     "get_theme",
     "set_theme",
+    "register_theme",
     "list_themes",
     "apply_theme",
     "FEATURE_COLORS",

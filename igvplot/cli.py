@@ -179,7 +179,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--variants", default=None, help="VCF/BED of variants to mark (REF>ALT)")
     p.add_argument("--gc", action="store_true", help="Add a GC-content track (needs --reference)")
     p.add_argument("--title", default=None, help="Figure title")
-    p.add_argument("--theme", default=None, choices=["default", "editorial", "nature", "dark", "minimal", "mono"], help="Visual theme preset")
+    p.add_argument("--theme", default=None, help="Visual theme preset (editorial/nature/dark/minimal) or path to a .json theme file")
     p.add_argument("--sample-seed", type=int, default=None, help="Deterministic seed when --max-reads samples reads")
     p.add_argument("--min-feature-length", type=int, default=0, help="Drop gene features shorter than this many bp")
     return p

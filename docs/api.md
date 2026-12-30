@@ -97,8 +97,11 @@ Each returns `self` for chaining; call order = top-to-bottom stack order.
 | `add_baf(positions, baf, het_color=None, shift_color=None, het_band=0.15, ylabel="BAF", weight=1.2)` | B-allele frequency (0–1) scatter with heterozygous band & LOH shift accent |
 | `add_coverage_diff(bam_a=None, bam_b=None, depths_a=None, depths_b=None, normalize=False, labels=None, ylabel="Δdepth", weight=1.3)` | bidirectional differential coverage (`A - B`) with optional mean-depth normalisation |
 
-### Multi-panel & Declarative Configs
+### Multi-panel, Layout, Plugins & Declarative Configs
 - `igvplot.compose(views, ncols=2, figsize=None, dpi=130, title=None, theme=None, panel_labels=True)` → `MultiPanel` with `.render()`, `.savefig()`, `.savefig_all()`.
+- `igvplot.LayoutConfig(left=0.09, right=0.99, bottom=0.08, top=0.96, track_spacing=0.08, ruler_nbins=8, show_grid=False, show_coord_header=False, show_ruler=True, ...)` — pass via `GenomeView(..., layout=...)` or tune fluently with `view.set_layout(...)`.
+- `@igvplot.register_track(name, default_weight=1.0, shared_x=True)` — register custom track renderers usable via `view.add(name, ...)` and TOML/JSON `[[tracks]] type = name`.
+- `Theme.from_file("my_theme.json")` / `Theme.to_json(...)` / `igvplot.register_theme(name, path_or_theme)` — built-in presets live as editable JSON files under `igvplot/themes/*.json`.
 - `igvplot.from_config("locus.toml")` (or `.json`) → `GenomeView`; also available via `igvplot --config locus.toml -o out.png`.
 
 ### Hi-C / domains / markers

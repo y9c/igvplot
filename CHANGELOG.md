@@ -4,6 +4,30 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.5] - 2026-12-30
+
+### Added
+- **External JSON themes** (`igvplot/themes/{editorial,nature,dark,minimal}.json`):
+  built-in theme palettes are decoupled from Python code into plain JSON files;
+  added `Theme.from_file()`, `Theme.to_json()`, `Theme.from_dict()`,
+  `register_theme()`, and direct `.json` theme paths in `GenomeView(..., theme=...)`,
+  TOML/JSON configs, and CLI `--theme`.
+- **Tunable layout configuration** (`igvplot/layout.py`): `LayoutConfig`
+  decouples margins, track spacing, ruler tick density, legend columns, grid,
+  coordinate header, and panel-label placement from `GenomeView`, exposed via
+  `GenomeView(..., layout=...)`, `view.set_layout(...)`, and `[layout]` in
+  TOML/JSON configs.
+- **Plugin track registry** (`igvplot/registry.py`): `@register_track`,
+  `unregister_track`, `get_track`, `list_tracks`, and `GenomeView.add(name, ...)`
+  allow third-party/user tracks to plug seamlessly into both Python and
+  declarative TOML/JSON configs without editing core library code.
+
+### Changed
+- **Modular architecture refactor**: split `MultiPanel`/`compose` into
+  `igvplot/compose.py` and `plot_view`/`summary` into `igvplot/convenience.py`,
+  and routed `igvplot/config.py` through `view.add(...)` + `LayoutConfig` while
+  keeping all existing imports 100% backward-compatible.
+
 ## [0.1.4] - 2026-12-30
 
 ### Added
@@ -244,6 +268,7 @@ First public release.
   and the `--insert-length` / `--read-length` CLI modes); the insert-size statistic
   remains available via `igvplot.summary`.
 
+[0.1.5]: https://github.com/y9c/igvplot/releases/tag/v0.1.5
 [0.1.4]: https://github.com/y9c/igvplot/releases/tag/v0.1.4
 [0.1.3]: https://github.com/y9c/igvplot/releases/tag/v0.1.3
 [0.1.2]: https://github.com/y9c/igvplot/releases/tag/v0.1.2

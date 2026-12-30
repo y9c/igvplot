@@ -3,7 +3,7 @@
 # [tool.setuptools.package-data] in pyproject.toml.
 include README.md
 include LICENSE
-recursive-include igvplot *.py py.typed
+recursive-include igvplot *.py py.typed *.json
 recursive-include tests *.py
 recursive-include docs *.md *.svg
 recursive-include data *

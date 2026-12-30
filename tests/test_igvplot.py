@@ -1474,3 +1474,68 @@ def test_declarative_toml_and_json_config_and_cli(tmp_path):
     out_json = tmp_path / "from_json.png"
     from_config(json_cfg).savefig(str(out_json), dpi=60)
     assert out_json.exists() and out_json.stat().st_size > 0
+
+
+# --------------------------------------------------------------------------- #
+# v0.1.5: External JSON themes, LayoutConfig, and plugin TrackRegistry
+# --------------------------------------------------------------------------- #
+def test_external_json_theme_roundtrip_and_register(tmp_path):
+    from igvplot import THEMES, Theme, get_theme, register_theme
+
+    theme_path = tmp_path / "custom_lab.json"
+    custom = get_theme("editorial").with_overrides(name="custom_lab", accent="#0ea5e9")
+    custom.to_json(theme_path)
+
+    loaded = Theme.from_file(theme_path)
+    assert loaded.name == "custom_lab" and loaded.accent == "#0ea5e9"
+
+    # Direct .json path accepted by get_theme and GenomeView
+    assert get_theme(str(theme_path)).accent == "#0ea5e9"
+
+    register_theme("custom_lab", theme_path)
+    try:
+        assert "custom_lab" in THEMES
+        gv = GenomeView(region="chrTest:6,930-7,200", theme="custom_lab")
+        gv.add_coverage(_data("sample.bam"))
+        out = tmp_path / "custom_theme.png"
+        gv.savefig(str(out), dpi=60)
+        assert out.exists() and out.stat().st_size > 0
+    finally:
+        THEMES.pop("custom_lab", None)
+
+
+def test_plugin_track_registry_and_layout_config(tmp_path):
+    from igvplot import LayoutConfig, from_config, list_tracks, register_track, unregister_track
+
+    @register_track("demo_band", default_weight=0.9)
+    def _draw_demo_band(ax, region, yval=0.5, color="#3b6ea5"):
+        ax.axhline(yval, color=color, lw=2.0)
+        ax.set_ylim(0, 1)
+        ax.set_yticks([])
+
+    try:
+        assert "demo_band" in list_tracks()
+        cfg = tmp_path / "plugin.toml"
+        cfg.write_text(
+            'region = "chrTest:6,930-7,200"\n'
+            "[layout]\n"
+            "left = 0.12\n"
+            "track_spacing = 0.14\n"
+            "ruler_nbins = 5\n"
+            "show_grid = true\n"
+            "[[tracks]]\n"
+            'type = "demo_band"\n'
+            "yval = 0.7\n"
+            'color = "#d94f57"\n',
+            encoding="utf-8",
+        )
+        gv = from_config(cfg)
+        assert isinstance(gv.layout, LayoutConfig)
+        assert gv.layout.left == pytest.approx(0.12)
+        assert gv.layout.track_spacing == pytest.approx(0.14)
+        assert gv.layout.ruler_nbins == 5
+        out = tmp_path / "plugin.png"
+        gv.savefig(str(out), dpi=60)
+        assert out.exists() and out.stat().st_size > 0
+    finally:
+        unregister_track("demo_band")
