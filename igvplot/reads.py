@@ -33,6 +33,7 @@ __all__ = [
 
 # Canonical IGV-ish DNA base colours (see igvplot.theme for the palette).
 _VALID_BASES = frozenset("ACGTN")
+_CALLABLE_BASES = frozenset("ACGT")
 
 
 def _resolve_contig(chrom: str, available: Iterable[str]) -> str:
@@ -185,28 +186,7 @@ class Reference:
     def available(self) -> bool:
         return self._fasta is not None
 
-    def get(self, chrom: str, start: int, end: int) -> str:
-        if self._fasta is None:
-            return ""
-        start = max(0, int(start))
-        end = max(start, int(end))
-        rchrom = self._match_chrom(chrom)
-        key = (rchrom, start, end)
-        seq = self._cache.get(key)
-        if seq is None:
-            try:
-                seq = self._fasta.fetch(rchrom, start, end).upper()
-            except (KeyError, ValueError):
-                seq = ""
-            self._cache[key] = seq
-        return seq
-
-    def base(self, chrom: str, pos: int) -> Optional[str]:
-        """Reference base at 0-based ``pos`` (uppercase), or None if unknown."""
-        if self._fasta is None or pos < 0:
-            return None
-        rchrom = self._match_chrom(chrom)
-        chunk_idx = pos // self._CHUNK_SIZE
+    def _get_chunk(self, rchrom: str, chunk_idx: int) -> str:
         ckey = (rchrom, chunk_idx)
         seq = self._chunk_cache.get(ckey)
         if seq is None:
@@ -217,6 +197,41 @@ class Reference:
             except (KeyError, ValueError):
                 seq = ""
             self._chunk_cache[ckey] = seq
+        return seq
+
+    def get(self, chrom: str, start: int, end: int) -> str:
+        if self._fasta is None:
+            return ""
+        start = max(0, int(start))
+        end = max(start, int(end))
+        if end <= start:
+            return ""
+        rchrom = self._match_chrom(chrom)
+        c0 = start // self._CHUNK_SIZE
+        c1 = (end - 1) // self._CHUNK_SIZE
+        if c0 == c1:
+            chunk = self._get_chunk(rchrom, c0)
+            off = start - c0 * self._CHUNK_SIZE
+            return chunk[off : off + (end - start)]
+        parts: List[str] = []
+        for ci in range(c0, c1 + 1):
+            chunk = self._get_chunk(rchrom, ci)
+            if not chunk:
+                break
+            cstart = ci * self._CHUNK_SIZE
+            lo = max(0, start - cstart)
+            hi = min(len(chunk), end - cstart)
+            if hi > lo:
+                parts.append(chunk[lo:hi])
+        return "".join(parts)
+
+    def base(self, chrom: str, pos: int) -> Optional[str]:
+        """Reference base at 0-based ``pos`` (uppercase), or None if unknown."""
+        if self._fasta is None or pos < 0:
+            return None
+        rchrom = self._match_chrom(chrom)
+        chunk_idx = pos // self._CHUNK_SIZE
+        seq = self._get_chunk(rchrom, chunk_idx)
         idx = pos - chunk_idx * self._CHUNK_SIZE
         if 0 <= idx < len(seq):
             return seq[idx]
@@ -257,6 +272,7 @@ def compute_insert_sizes(
     region: Union[Region, str, tuple],
     min_mapq: int = 0,
     keep_duplicates: bool = False,
+    reference: Optional[Union[str, Reference]] = None,
 ) -> np.ndarray:
     """Collect absolute insert sizes (TLEN) of paired reads overlapping ``region``.
 
@@ -265,7 +281,7 @@ def compute_insert_sizes(
     """
     region = Region.from_any(region)
     sizes: List[int] = []
-    with _open_alignment(bam_path) as bam:
+    with _open_alignment(bam_path, reference=reference) as bam:
         chrom = _resolve_contig(region.chrom, bam.references)
         for seg in bam.fetch(chrom, region.start, region.end):
             if not seg.is_paired or seg.is_unmapped or seg.is_supplementary or seg.is_secondary:
@@ -298,7 +314,7 @@ def junction_counts(
         for s, e in r.junctions:
             if not region.overlaps(s, e):
                 continue
-            key = (max(s, region.start), min(e, region.end))
+            key = (s, e)
             counts[key] = counts.get(key, 0) + 1
     return {k: v for k, v in counts.items() if v >= min_counts}
 
@@ -412,13 +428,17 @@ def _events_for_segment(
                             rpos = ov_start + i
                             if collect_bases:
                                 read.bases[rpos] = base
-                            if has_ref:
+                            if has_ref and base in _CALLABLE_BASES:
                                 ref_base = (
                                     ref_slice[i]
                                     if i < ref_slice_len
                                     else reference.base(region.chrom, rpos)
                                 )
-                                if ref_base is not None and ref_base != base:
+                                if (
+                                    ref_base is not None
+                                    and ref_base in _CALLABLE_BASES
+                                    and ref_base != base
+                                ):
                                     mismatches[rpos] = base
                 ref_cursor = op_end
                 q_cursor += length
@@ -462,6 +482,8 @@ def _fragment_sample(reads: List[Read], max_reads: int, rng: random.Random) -> L
     across the whole region, so reads at the far end of a wide window are not
     silently dropped (unlike the old first-N-in-coordinate-order behaviour).
     """
+    if max_reads <= 0:
+        return []
     if len(reads) <= max_reads:
         return reads
     by_name: Dict[str, List[int]] = {}
@@ -626,6 +648,17 @@ def compute_coverage(
         None unless a reference was supplied.
     """
     region = Region.from_any(region)
+    strand_filter: Optional[bool] = None
+    if strand is not None:
+        s_norm = str(strand).strip().lower()
+        if s_norm in ("forward", "fwd", "+", "sense"):
+            strand_filter = False
+        elif s_norm in ("reverse", "rev", "-", "antisense"):
+            strand_filter = True
+        else:
+            raise ValueError(
+                f"Unknown strand={strand!r}; expected 'forward'/'reverse' (or '+'/'-')"
+            )
     n = region.length
     depths = np.zeros(n, dtype=np.int64)
     mismatches = np.zeros(n, dtype=np.int64) if reference is not None else None
@@ -658,7 +691,7 @@ def compute_coverage(
                         continue
                     if min_mapq and seg.mapping_quality < min_mapq:
                         continue
-                    if strand and seg.is_reverse != (strand == "reverse"):
+                    if strand_filter is not None and seg.is_reverse != strand_filter:
                         continue
                     # Only count reads that actually provide an aligned base
                     # here; deletions ('D') and splice ref-skips ('N') are
@@ -666,11 +699,11 @@ def compute_coverage(
                     if pread.is_del or pread.is_refskip:
                         continue
                     depth += 1
-                    if mismatches is not None and ref_base is not None:
+                    if mismatches is not None and ref_base is not None and ref_base in _CALLABLE_BASES:
                         qpos = pread.query_position
                         if qpos is not None:
                             base = (seg.query_sequence or "")[qpos : qpos + 1].upper()
-                            if base in _VALID_BASES and ref_base != base:
+                            if base in _CALLABLE_BASES and ref_base != base:
                                 mismatches[idx] += 1
                 depths[idx] = depth
     finally:

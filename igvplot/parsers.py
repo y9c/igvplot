@@ -2,8 +2,24 @@
 from __future__ import annotations
 
 import gzip
+import re
 from os import fspath
 from typing import Dict, List, Optional, Tuple
+
+
+def _canonical_contig(name: str) -> str:
+    """Normalise common chromosome naming aliases (chr1 <-> 1, chrM <-> MT)."""
+    s = str(name).strip()
+    if s.startswith("chr"):
+        s = s[3:]
+    if s in ("M", "MT"):
+        return "MT"
+    return s
+
+
+def _contig_matches(a: str, b: str) -> bool:
+    """True if two contig names are identical or chr/Ensembl aliases."""
+    return a == b or _canonical_contig(a) == _canonical_contig(b)
 
 
 def _open_text(path):
@@ -65,14 +81,23 @@ def _parse_variants(source, chrom_filter: Optional[str] = None) -> Dict[int, str
                     )
                 except (ValueError, IndexError):
                     continue
+                label = f"{ref}>{alt}"
             else:
+                if len(parts) < 3:
+                    continue
                 try:
-                    chrom, pos1, ref, alt = parts[0], int(parts[1]) + 1, parts[3], parts[4]
+                    chrom, pos1 = parts[0], int(parts[1]) + 1
                 except (ValueError, IndexError):
                     continue
-            if chrom_filter is not None and chrom != chrom_filter:
+                if len(parts) >= 5:
+                    label = f"{parts[3]}>{parts[4]}"
+                elif len(parts) == 4 and parts[3]:
+                    label = parts[3]
+                else:
+                    label = f"{chrom}:{pos1}"
+            if chrom_filter is not None and not _contig_matches(chrom, chrom_filter):
                 continue
-            sites[pos1 - 1] = f"{ref}>{alt}"
+            sites[pos1 - 1] = label
     return sites
 
 
@@ -93,7 +118,7 @@ def _parse_junction_bed(
             parts = line.split("\t")
             if len(parts) < 3:
                 continue
-            if chrom_filter is not None and parts[0] != chrom_filter:
+            if chrom_filter is not None and not _contig_matches(parts[0], chrom_filter):
                 continue
             try:
                 s, e = int(parts[1]), int(parts[2])
@@ -141,7 +166,7 @@ def _parse_star_sj(
             parts = line.strip().split("\t")
             if len(parts) < 9 or parts[0] == "chrom":
                 continue
-            if chrom_filter is not None and parts[0] != chrom_filter:
+            if chrom_filter is not None and not _contig_matches(parts[0], chrom_filter):
                 continue
             try:
                 s = int(parts[1]) - 1  # STAR intron start is 1-based
@@ -171,7 +196,10 @@ def _parse_bedpe(
             parts = line.split("\t")
             if len(parts) < 6:
                 continue
-            if chrom_filter is not None and (parts[0] != chrom_filter or parts[3] != chrom_filter):
+            if chrom_filter is not None and not (
+                _contig_matches(parts[0], chrom_filter)
+                and _contig_matches(parts[3], chrom_filter)
+            ):
                 continue
             try:
                 s1, e1 = int(parts[1]), int(parts[2])
@@ -198,4 +226,8 @@ def _iupac_to_regex(motif: str) -> str:
         "M": "AC", "B": "CGT", "D": "AGT", "H": "ACT", "V": "ACG",
         "N": "ACGT", ".": "ACGT",
     }
-    return "".join(f"[{classes.get(ch.upper(), ch)}]" for ch in motif)
+    out = []
+    for ch in motif:
+        cls = classes.get(ch.upper())
+        out.append(f"[{cls}]" if cls is not None else re.escape(ch))
+    return "".join(out)

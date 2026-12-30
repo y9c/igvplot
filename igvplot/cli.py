@@ -5,11 +5,11 @@ import argparse
 import sys
 
 from . import __version__
-from .parsers import _open_text
+from .parsers import _contig_matches, _open_text
 from .region import Region
 
 
-def _parse_sites(bed_path: str) -> dict:
+def _parse_sites(bed_path: str, chrom_filter: str | None = None) -> dict:
     """Parse a BED3/4 file (plain or ``.gz``): 0-based start, optional name -> {pos: label}."""
     sites = {}
     with _open_text(bed_path) as fh:
@@ -22,12 +22,14 @@ def _parse_sites(bed_path: str) -> dict:
                 chrom, start, _ = parts[0], int(parts[1]), int(parts[2])
             except (ValueError, IndexError):
                 continue
+            if chrom_filter is not None and not _contig_matches(chrom, chrom_filter):
+                continue
             label = parts[3] if len(parts) > 3 else f"{chrom}:{start}"
             sites[start] = label
     return sites
 
 
-def _parse_highlight(bed_path: str) -> list:
+def _parse_highlight(bed_path: str, chrom_filter: str | None = None) -> list:
     """Parse a BED3+ file (plain or ``.gz``) of regions -> list of (start, end) 0-based intervals."""
     regions = []
     with _open_text(bed_path) as fh:
@@ -37,9 +39,13 @@ def _parse_highlight(bed_path: str) -> list:
                 continue
             parts = line.split("\t")
             try:
-                regions.append((int(parts[1]), int(parts[2])))
+                chrom = parts[0]
+                s, e = int(parts[1]), int(parts[2])
             except (ValueError, IndexError):
                 continue
+            if chrom_filter is not None and not _contig_matches(chrom, chrom_filter):
+                continue
+            regions.append((s, e))
     return regions
 
 
@@ -78,7 +84,7 @@ def _parse_variants(vcf_path: str = None, bed_path: str = None) -> list:
     return variants
 
 
-def _parse_basemod(bed_path: str) -> dict:
+def _parse_basemod(bed_path: str, chrom_filter: str | None = None) -> dict:
     """Parse a BED file (plain or ``.gz``) of base-modification sites -> {pos: (strand, label)}.
     Columns: chrom, start, end, [label], [score], [strand ('+'/'-')]."""
     mods = {}
@@ -89,8 +95,10 @@ def _parse_basemod(bed_path: str) -> dict:
                 continue
             parts = line.split("\t")
             try:
-                start = int(parts[1])
+                chrom, start = parts[0], int(parts[1])
             except (ValueError, IndexError):
+                continue
+            if chrom_filter is not None and not _contig_matches(chrom, chrom_filter):
                 continue
             label = parts[3] if len(parts) > 3 else "mod"
             strand = 1
@@ -170,7 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sashimi", action="store_true", help="Add an RNA-seq splice-junction (sashimi) track")
     p.add_argument("--sashimi-min-counts", type=int, default=1, help="Minimum junction support for the sashimi track")
     p.add_argument("--figsize", type=float, nargs=2, default=(14, 8), metavar=("W", "H"), help="Figure size in inches")
-    p.add_argument("--dpi", type=int, default=150, help="Output resolution")
+    p.add_argument("--dpi", type=int, default=None, help="Output resolution (default: 150, or config value with --config)")
     p.add_argument("--font-size", "--fontSize", dest="font_size", type=float, default=None,
                    help="Globally scale all label fonts (points; 8 = default design size)")
     p.add_argument("-V", "--version", action="version", version=f"igvplot {__version__}")
@@ -197,25 +205,31 @@ def _centered(chrom, pos1, window):
     return Region.centered(chrom, pos1, window)
 
 
-def sites_from_args(args):
-    if not getattr(args, "_sites_cache", None) and args.sites:
+def sites_from_args(args, chrom_filter: str | None = None):
+    if not args.sites:
+        return None
+    cache = getattr(args, "_sites_cache", None)
+    if cache is None:
+        cache = {}
+        args._sites_cache = cache
+    if chrom_filter not in cache:
         try:
-            args._sites_cache = _parse_sites(args.sites)
+            cache[chrom_filter] = _parse_sites(args.sites, chrom_filter=chrom_filter)
         except OSError as exc:
             raise SystemExit(f"igvplot: could not read sites file {args.sites!r}: {exc}")
-    return getattr(args, "_sites_cache", None)
+    return cache[chrom_filter]
 
 
 def _common_kwargs(args, region, out_path, title=None, sites=None, sort_base_pos=None, sort_by=None):
     """Build shared plot_view kwargs for single and batch modes."""
-
+    chrom = region.chrom if isinstance(region, Region) else None
     return dict(
         bam_path=args.bam,
         region=region,
         out_path=out_path,
         features=args.features,
         reference=args.reference,
-        sites=sites if sites is not None else sites_from_args(args),
+        sites=sites if sites is not None else sites_from_args(args, chrom_filter=chrom),
         min_mapq=args.min_mapq,
         max_reads=args.max_reads,
         paint_base_letters=not args.no_base_letters,
@@ -236,9 +250,11 @@ def _common_kwargs(args, region, out_path, title=None, sites=None, sort_base_pos
         show_insertion_text=args.show_insertion_text,
         show_deletion_text=args.show_deletion_text,
         highlight_regions=(
-            _parse_highlight(args.highlight_regions) if args.highlight_regions else None
+            _parse_highlight(args.highlight_regions, chrom_filter=chrom)
+            if args.highlight_regions
+            else None
         ),
-        basemod=basemod_from_args(args),
+        basemod=basemod_from_args(args, chrom_filter=chrom),
         coverage_strand=args.coverage_strand,
         coverage_log=args.log_coverage,
         variants=args.variants,
@@ -248,14 +264,20 @@ def _common_kwargs(args, region, out_path, title=None, sites=None, sort_base_pos
         theme=args.theme,
         title=title if title is not None else args.title,
         figsize=tuple(args.figsize),
-        dpi=args.dpi,
+        dpi=args.dpi if args.dpi is not None else 150,
     )
 
 
-def basemod_from_args(args):
-    if not getattr(args, "_basemod_cache", None) and args.basemod:
-        args._basemod_cache = _parse_basemod(args.basemod)
-    return getattr(args, "_basemod_cache", None)
+def basemod_from_args(args, chrom_filter: str | None = None):
+    if not args.basemod:
+        return None
+    cache = getattr(args, "_basemod_cache", None)
+    if cache is None:
+        cache = {}
+        args._basemod_cache = cache
+    if chrom_filter not in cache:
+        cache[chrom_filter] = _parse_basemod(args.basemod, chrom_filter=chrom_filter)
+    return cache[chrom_filter]
 
 
 def main(argv=None) -> int:
@@ -309,7 +331,7 @@ def main(argv=None) -> int:
                 )
                 title += f"  VAF={vaf:.2f} ({altc}/{depth})"
             out = f"{args.prefix}_{chrom}_{pos}.{out_fmt}"
-            merged_sites = dict(sites_from_args(args) or {})
+            merged_sites = dict(sites_from_args(args, chrom_filter=chrom) or {})
             merged_sites[pos - 1] = site_label
             plot_view(
                 **_common_kwargs(
@@ -331,12 +353,12 @@ def main(argv=None) -> int:
         build_parser().print_help()
         return 2
 
-    region = _region_from_arg(args.region, args.window) if args.region else args.region
     try:
+        region = _region_from_arg(args.region, args.window) if args.region else args.region
         kwargs = _common_kwargs(args, region, args.out)
         from .view import plot_view
 
-        plot_view(**kwargs)
+        view = plot_view(**kwargs)
     except Exception as exc:  # keep CLI errors user-friendly
         print(f"igvplot error: {exc}", file=sys.stderr)
         return 1
@@ -344,9 +366,7 @@ def main(argv=None) -> int:
     if args.out:
         print(f"wrote {args.out}")
     else:
-        import matplotlib.pyplot as plt
-
-        plt.show()
+        view.show()
     return 0
 
 

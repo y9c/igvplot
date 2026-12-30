@@ -94,6 +94,8 @@ class Region:
                 f"Cannot parse region string {text!r}; expected 'chr1:1000-2000'"
             )
         start1, end1 = int(match.group("start")), int(match.group("end"))
+        if start1 < 1:
+            raise ValueError(f"Region {text!r} uses 1-based coordinates; start must be >= 1")
         if end1 < start1:
             raise ValueError(f"Region {text!r} has end < start")
         return cls(chrom, start1 - 1, end1)
@@ -121,6 +123,10 @@ class Region:
         """Build a region centred on a 1-based ``pos`` with ``window`` bases on
         each side (the smvplot 'chr:center' convention)."""
         pos, window = int(pos), int(window)
+        if pos < 1:
+            raise ValueError(f"1-based position must be >= 1, got {pos}")
+        if window < 0:
+            raise ValueError(f"window must be non-negative, got {window}")
         center0 = pos - 1  # 0-based
         start = max(0, center0 - window)
         return cls(chrom, start, center0 + window + 1)

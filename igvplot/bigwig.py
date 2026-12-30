@@ -24,6 +24,7 @@ from os import fspath
 
 import numpy as np
 
+from .parsers import _contig_matches
 from .reads import _resolve_contig
 from .region import Region
 
@@ -62,7 +63,9 @@ def coverage_from_bedgraph(
                 chrom, s, e, val = parts[0], int(parts[1]), int(parts[2]), float(parts[3])
             except (ValueError, IndexError):
                 continue
-        if chrom != region.chrom:
+        if not _contig_matches(chrom, region.chrom):
+            continue
+        if not np.isfinite(val):
             continue
         s = max(s, region.start)
         e = min(e, region.end)
@@ -77,20 +80,26 @@ def _read_bigwig_with_pybigwig(path: str, region: Region) -> np.ndarray:
     n = region.length
     bw = pyBigWig.open(fspath(path))
     try:
-        chrom = _resolve_contig(region.chrom, bw.chroms().keys())
-        if chrom not in bw.chroms():
+        chroms = bw.chroms()
+        chrom = _resolve_contig(region.chrom, chroms.keys())
+        if chrom not in chroms:
             raise KeyError(region.chrom)
-        vals = bw.values(chrom, region.start, region.end, numpy=True)
+        chrom_len = int(chroms[chrom])
+        q_start = min(max(0, region.start), chrom_len)
+        q_end = min(max(q_start, region.end), chrom_len)
+        if q_end <= q_start:
+            return np.zeros(n, dtype=np.float64)
+        vals = bw.values(chrom, q_start, q_end, numpy=True)
     finally:
         bw.close()
     if vals is None:
         return np.zeros(n, dtype=np.float64)
-    vals = np.asarray(vals, dtype=np.float64)
+    vals = np.nan_to_num(np.asarray(vals, dtype=np.float64))
     if vals.shape[0] != n:
         out = np.zeros(n, dtype=np.float64)
         out[: min(n, vals.shape[0])] = vals[: min(n, vals.shape[0])]
         return out
-    return np.nan_to_num(vals)
+    return vals
 
 
 def _read_bigwig_with_ucsc_tools(path: str, region: Region) -> np.ndarray:

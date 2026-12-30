@@ -86,8 +86,10 @@ class MultiPanel:
     def savefig(self, out_path: str, dpi: Optional[int] = None, **kwargs) -> None:
         fig = self.render()
         kwargs.setdefault("facecolor", fig.get_facecolor())
-        fig.savefig(out_path, dpi=dpi or self.dpi, bbox_inches="tight", **kwargs)
-        plt.close(fig)
+        try:
+            fig.savefig(out_path, dpi=dpi or self.dpi, bbox_inches="tight", **kwargs)
+        finally:
+            plt.close(fig)
 
     def savefig_all(
         self,

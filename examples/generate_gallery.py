@@ -10,7 +10,9 @@ The output images are referenced by ``README.md`` as a visual gallery.
 """
 from __future__ import annotations
 
+import argparse
 import os
+import re
 import sys
 
 import matplotlib
@@ -58,7 +60,7 @@ HIGH2 = "#a8d8c8"
 def save(view, name, dpi=120):
     out = os.path.join(HERE, name)
     view.savefig(out, dpi=dpi)
-    print(f"saved examples/{name}")
+    return out
 
 
 def hero():
@@ -256,7 +258,6 @@ def compare():
 
 def new_tracks():
     """Signal, GC-content, interaction arcs, variants and a custom track."""
-    import numpy as np
     region = Region.from_any(HERO_REGION)
     n = region.length
     gv = (
@@ -448,9 +449,9 @@ def theme_dark():
             title="igvplot — Dark Theme (theme='dark')",
         )
         .add_ideogram(chrom_length=20000)
-        .add_sashimi(BAM, arc_color="#f87171", weight=1.2)
+        .add_sashimi(BAM, weight=1.2)
         .add_transcripts(transcripts, weight=1.2)
-        .add_coverage(BAM, reference=REF, fill_color="#60a5fa", weight=1.2)
+        .add_coverage(BAM, reference=REF, weight=1.2)
         .add_reads(
             BAM,
             reference=REF,
@@ -593,30 +594,103 @@ def multipanel():
     mp = igvplot.compose([v1, v2], ncols=2, figsize=(18, 7.2), theme="editorial", panel_labels=True)
     out = os.path.join(HERE, "gallery_multipanel.png")
     mp.savefig(out, dpi=120)
-    print("saved examples/gallery_multipanel.png")
 
 
-def main():
-    hero()
-    base_level()
-    color_pair()
-    color_readgroup()
-    color_mapq()
-    basemod()
-    basemod_zoom()
-    overlay()
-    hic()
-    compare()
-    new_tracks()
-    epi()
-    variants()
-    gwas_multiomics()
-    base_composition()
-    theme_dark()
-    cancer_epigenome()
-    multipanel()
-    print("done.")
+# Canonical registry of every gallery figure embedded in README.md.
+# Order matches README.md so `python examples/generate_gallery.py` regenerates
+# all README figures in one deterministic batch.
+GALLERY_REGISTRY = [
+    ("hero", "gallery_hero.png", hero),
+    ("base_level", "gallery_base_level.png", base_level),
+    ("color_pair", "gallery_color_pair.png", color_pair),
+    ("color_readgroup", "gallery_color_readgroup.png", color_readgroup),
+    ("color_mapq", "gallery_color_mapq.png", color_mapq),
+    ("basemod", "gallery_basemod.png", basemod),
+    ("basemod_zoom", "gallery_basemod_zoom.png", basemod_zoom),
+    ("epigenetics", "gallery_epigenetics.png", epi),
+    ("overlay", "gallery_overlay.png", overlay),
+    ("compare", "gallery_compare.png", compare),
+    ("gwas_multiomics", "gallery_gwas_multiomics.png", gwas_multiomics),
+    ("cancer_epigenome", "gallery_cancer_epigenome.png", cancer_epigenome),
+    ("multipanel", "gallery_multipanel.png", multipanel),
+    ("base_composition", "gallery_base_composition.png", base_composition),
+    ("theme_dark", "gallery_theme_dark.png", theme_dark),
+    ("hic", "gallery_hic.png", hic),
+    ("variants", "gallery_variants.png", variants),
+    ("tracks", "gallery_tracks.png", new_tracks),
+]
+
+
+def verify_readme_sync() -> None:
+    """Assert that every examples/*.png referenced in README.md is generated
+    by GALLERY_REGISTRY and exists on disk."""
+    readme_path = os.path.join(REPO, "README.md")
+    text = open(readme_path, encoding="utf-8").read()
+    readme_imgs = set(re.findall(r"examples/(gallery_[A-Za-z0-9_]+\.png)", text))
+    registry_imgs = {fname for _, fname, _ in GALLERY_REGISTRY}
+    missing_from_script = sorted(readme_imgs - registry_imgs)
+    missing_on_disk = sorted(
+        fname for fname in registry_imgs if not os.path.isfile(os.path.join(HERE, fname))
+    )
+    if missing_from_script:
+        raise RuntimeError(
+            f"README.md references figures not in GALLERY_REGISTRY: {missing_from_script}"
+        )
+    if missing_on_disk:
+        raise RuntimeError(
+            f"Registered gallery figures missing on disk: {missing_on_disk}"
+        )
+    print(f"README sync OK: {len(readme_imgs)}/{len(registry_imgs)} figures verified.")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Batch-generate all README gallery figures for igvplot."
+    )
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        metavar="NAME",
+        help="Generate only the named figure(s) (see --list).",
+    )
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="List all registered gallery figure names and exit.",
+    )
+    parser.add_argument(
+        "--check-readme",
+        action="store_true",
+        help="Verify that every gallery figure in README.md is generated and present.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.list:
+        for name, fname, _ in GALLERY_REGISTRY:
+            print(f"{name:20s} -> examples/{fname}")
+        return 0
+
+    by_name = {name: (name, fname, fn) for name, fname, fn in GALLERY_REGISTRY}
+    if args.only:
+        unknown = [n for n in args.only if n not in by_name]
+        if unknown:
+            raise SystemExit(
+                f"Unknown figure(s): {', '.join(unknown)}. Valid: {', '.join(by_name)}"
+            )
+        selected = [by_name[n] for n in args.only]
+    else:
+        selected = GALLERY_REGISTRY
+
+    total = len(selected)
+    for idx, (name, fname, fn) in enumerate(selected, 1):
+        fn()
+        print(f"[{idx:02d}/{total:02d}] saved examples/{fname}")
+
+    if args.check_readme:
+        verify_readme_sync()
+    print(f"done ({total} figures).")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

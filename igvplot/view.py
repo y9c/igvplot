@@ -22,6 +22,7 @@ from .convenience import plot_view, summary
 from .features import load_features
 from .layout import LayoutConfig, _human_bp, _OneBasedLocator
 from .parsers import (
+    _contig_matches,
     _iupac_to_regex,
     _looks_like_star_sj,
     _parse_bed_features,
@@ -58,14 +59,8 @@ from .reads import (
 )
 from .region import Region
 from .theme import (
-    BED,
-    COVERAGE,
     FEATURE_COLORS,
-    GENE_EDGE,
     HIGH_BG,
-    SASHIMI,
-    SPINE,
-    TAD,
     Theme,
     get_theme,
     set_theme,
@@ -120,10 +115,11 @@ def _style_gene_patches(ax, levels: int = 1) -> None:
     h_in = ax.get_position().height * ax.figure.get_figheight()
     fill = 0.62 / max(1, levels)  # bar fills 62% of each stacked band
     ms = max(1.0, fill * h_in * 72.0 / 14.0)
+    edge_col = get_theme().facecolor
     for p in ax.patches:
         try:
             # Keep dfv's per-type color; just soften the edge and thicken
-            p.set_edgecolor(GENE_EDGE)
+            p.set_edgecolor(edge_col)
             p.set_linewidth(0.5)
             p.set_alpha(0.95)
             p.set_mutation_scale(ms)
@@ -190,6 +186,7 @@ class GenomeView:
         self._site_colors: Dict[int, str] = {}
         self._reference = Reference(reference) if reference is not None else None
         self._legend_items: List[Tuple[str, str]] = []
+        self._legend_builders: List = []
         self._continuous_legend: Optional[Tuple[str, str, float, float]] = None
         self._show_legend = True
         self._highlight_regions: List[Tuple[float, float, str, float]] = []
@@ -350,7 +347,7 @@ class GenomeView:
         min_mapq: int = 0,
         strand: Optional[str] = None,
         weight: float = 1.0,
-        fill_color: str = COVERAGE,
+        fill_color: Optional[str] = None,
         ylabel: str = "depth",
         ymax: Optional[float] = None,
         log: bool = False,
@@ -364,19 +361,25 @@ class GenomeView:
         ``log1p(depth)`` for heavy-tailed coverage.
         """
         region = self.region
+        eff_ref = reference if reference is not None else self._reference
         if depths is None:
             if bigwig is not None:
                 depths = read_bigwig_coverage(bigwig, region)
                 mismatches = None
             elif bam_path is not None:
                 depths, mismatches = compute_coverage(
-                    bam_path, region, reference=reference, min_mapq=min_mapq, strand=strand
+                    bam_path, region, reference=eff_ref, min_mapq=min_mapq, strand=strand
                 )
             else:
                 raise ValueError(
                     "add_coverage needs one of bam_path, bigwig or precomputed depths"
                 )
         else:
+            depths = np.asarray(depths, dtype=float)
+            if depths.ndim != 1 or depths.size != region.length:
+                raise ValueError(
+                    f"depths length {depths.shape} != region length {region.length}"
+                )
             mismatches = None
         if log:
             depths = np.log1p(np.clip(np.asarray(depths, dtype=float), 0.0, None))
@@ -892,18 +895,30 @@ class GenomeView:
         if depths_a is None:
             if bam_a is None:
                 raise ValueError("add_coverage_diff needs bam_a or depths_a")
-            da, _ = compute_coverage(bam_a, region, min_mapq=min_mapq)
+            da, _ = compute_coverage(
+                bam_a, region, reference=self._reference, min_mapq=min_mapq
+            )
         else:
             da = np.asarray(depths_a, dtype=float)
         if depths_b is None:
             if bam_b is None:
                 raise ValueError("add_coverage_diff needs bam_b or depths_b")
-            db, _ = compute_coverage(bam_b, region, min_mapq=min_mapq)
+            db, _ = compute_coverage(
+                bam_b, region, reference=self._reference, min_mapq=min_mapq
+            )
         else:
             db = np.asarray(depths_b, dtype=float)
 
         da = np.asarray(da, dtype=float)
         db = np.asarray(db, dtype=float)
+        if da.ndim != 1 or da.size != region.length:
+            raise ValueError(
+                f"depths_a length {da.shape} != region length {region.length}"
+            )
+        if db.ndim != 1 or db.size != region.length:
+            raise ValueError(
+                f"depths_b length {db.shape} != region length {region.length}"
+            )
         if normalize:
             ma = float(da.mean()) if da.size else 0.0
             mb = float(db.mean()) if db.size else 0.0
@@ -941,7 +956,11 @@ class GenomeView:
         with _open_text(path) as fh:
             for line in fh:
                 line = line.strip()
-                if not line or line.startswith("#"):
+                if not line:
+                    continue
+                if line.startswith("##FASTA"):
+                    break
+                if line.startswith("#"):
                     continue
                 parts = line.split("\t")
                 if len(parts) < 9:
@@ -971,16 +990,23 @@ class GenomeView:
                         parsed[k.strip().lower()] = v.strip()
             for k, v in gtf_re.findall(attrs):
                 parsed.setdefault(k.lower(), v)
-            tx_id = parsed.get("transcript_id") or parsed.get("parent") or parsed.get("id") or "tx1"
-            tx_name = parsed.get("transcript_name") or parsed.get("gene_name") or tx_id
+            raw_tid = parsed.get("transcript_id")
+            if raw_tid:
+                tx_ids = [raw_tid]
+            elif parsed.get("parent"):
+                tx_ids = [p.strip() for p in parsed["parent"].split(",") if p.strip()]
+            else:
+                tx_ids = [parsed.get("id") or "tx1"]
             strand = 1 if strand_s == "+" else (-1 if strand_s == "-" else 0)
-            entry = grouped.setdefault(
-                tx_id, {"name": tx_name, "strand": strand, "exons": [], "_cds": []}
-            )
-            if ftype == "exon":
-                entry["exons"].append((s0, e0))
-            elif ftype == "cds":
-                entry["_cds"].append((s0, e0))
+            for tx_id in tx_ids:
+                tx_name = parsed.get("transcript_name") or parsed.get("gene_name") or tx_id
+                entry = grouped.setdefault(
+                    tx_id, {"name": tx_name, "strand": strand, "exons": [], "_cds": []}
+                )
+                if ftype == "exon":
+                    entry["exons"].append((s0, e0))
+                elif ftype == "cds":
+                    entry["_cds"].append((s0, e0))
 
         out: List[dict] = []
         for entry in grouped.values():
@@ -1066,29 +1092,31 @@ class GenomeView:
         self.tracks.append(Track(weight=weight, kind="hic", draw=_draw))
         return self
 
-    def add_tads(self, boundaries, color: str = TAD, label: str = "TAD") -> "GenomeView":
+    def add_tads(self, boundaries, color: Optional[str] = None, label: str = "TAD") -> "GenomeView":
         """Add a TAD/domain-boundary track: dashed vertical lines at ``boundaries``
         (0-based positions) with a small triangle marker."""
         import matplotlib.patches as mpatches
 
         def _draw(ax, region):
+            t = get_theme()
+            col = color or t.accent
             half_w = max(2.0, region.length * 0.008)
             for b in boundaries:
                 b = float(b)
                 if not (region.start <= b < region.end):
                     continue
-                ax.axvline(b, color=color, ls=(0, (2, 2)), lw=0.9, alpha=0.6, zorder=2)
+                ax.axvline(b, color=col, ls=(0, (2, 2)), lw=0.9, alpha=0.6, zorder=2)
                 ax.add_patch(
                     mpatches.Polygon(
                         [[b - half_w, 0.0], [b + half_w, 0.0], [b, 1.0]],
                         closed=True,
-                        facecolor=color,
+                        facecolor=col,
                         edgecolor="none",
                         alpha=0.85,
                         zorder=3,
                     )
                 )
-            ax.axhline(0, color=SPINE, lw=0.8, zorder=1)  # baseline
+            ax.axhline(0, color=t.spine, lw=0.8, zorder=1)  # baseline
             ax.set_xlim(region.start, region.end)
             ax.set_ylim(-0.2, 1.0)
             ax.set_yticks([])
@@ -1102,10 +1130,11 @@ class GenomeView:
         import matplotlib.patches as mpatches
 
         def _draw(ax, region):
+            t = get_theme()
             wb = int(window_bp) if window_bp else max(1, int(region.length * 0.25))
             ax.add_patch(
                 mpatches.Rectangle(
-                    (region.start, -0.12), wb, 0.24, facecolor="#3d4451", edgecolor="none"
+                    (region.start, -0.12), wb, 0.24, facecolor=t.text, edgecolor="none"
                 )
             )
             ax.text(
@@ -1115,7 +1144,7 @@ class GenomeView:
                 ha="center",
                 va="bottom",
                 fontsize=_fs(9.5),
-                color="#3d4451",
+                color=t.text,
             )
             ax.set_xlim(region.start, region.end)
             ax.set_ylim(-0.3, 0.7)
@@ -1129,7 +1158,7 @@ class GenomeView:
         self,
         bed_path: str,
         weight: float = 1.0,
-        color: str = BED,
+        color: Optional[str] = None,
         feature_type: str = "annotation",
     ) -> "GenomeView":
         """Add a BED/narrowPeak annotation track (pyGenomeTracks 'bed' style).
@@ -1140,8 +1169,10 @@ class GenomeView:
         features = _parse_bed_features(bed_path)
 
         def _draw(ax, region):
+            t = get_theme()
+            col = color or t.neutral
             for chrom, s, e, name, score in features:
-                if chrom != region.chrom:
+                if not _contig_matches(chrom, region.chrom):
                     continue
                 s = max(s, region.start)
                 e = min(e, region.end)
@@ -1150,12 +1181,12 @@ class GenomeView:
                 h = min(1.0, 0.2 + float(score or 0) / 1000.0) if score is not None else 0.6
                 ax.add_patch(
                     mpatches.Rectangle(
-                        (s, 0), e - s, h, facecolor=color, edgecolor="white",
+                        (s, 0), e - s, h, facecolor=col, edgecolor=t.facecolor,
                         lw=0.4, zorder=2,
                     )
                 )
                 if name:
-                    ax.text(s, h + 0.05, name, ha="left", va="bottom", fontsize=_fs(9), color="#57606a")
+                    ax.text(s, h + 0.05, name, ha="left", va="bottom", fontsize=_fs(9), color=t.text_soft)
             ax.set_xlim(region.start, region.end)
             ax.set_ylim(0, 1.15)
             ax.set_yticks([])
@@ -1230,13 +1261,16 @@ class GenomeView:
         entry's coverage is drawn as an area on the same axis with a legend.
         """
 
+        eff_ref = reference if reference is not None else self._reference
+
         def _draw(ax, region):
+            t = get_theme()
             edges = np.arange(region.start, region.end + 1, dtype=float)
             series, tops = [], []
             for bam_path, color, slabel in samples:
                 if bam_path is None:
                     raise ValueError("add_coverage_overlay needs a bam_path per sample")
-                depths, _ = compute_coverage(bam_path, region, reference=reference, min_mapq=min_mapq)
+                depths, _ = compute_coverage(bam_path, region, reference=eff_ref, min_mapq=min_mapq)
                 series.append((depths, color, slabel))
                 tops.append(float(depths.max()) if depths.size else 0.0)
             top = float(ymax) if ymax is not None else max(max(tops, default=0.0), 1.0)
@@ -1252,8 +1286,9 @@ class GenomeView:
                 leg = ax.legend(
                     fontsize=_fs(8.5),
                     frameon=True,
-                    facecolor="white",
-                    edgecolor=SPINE,
+                    facecolor=t.badge_bg,
+                    edgecolor=t.spine,
+                    labelcolor=t.text_soft,
                     framealpha=0.92,
                     ncol=len(samples),
                     loc="upper right",
@@ -1270,8 +1305,8 @@ class GenomeView:
         reference: Optional[Union[str, Reference]] = None,
         min_mapq: int = 0,
         weight: float = 1.4,
-        forward_color: str = "#457b9d",
-        reverse_color: str = "#e63946",
+        forward_color: Optional[str] = None,
+        reverse_color: Optional[str] = None,
         ylabel: str = "depth",
         ymax: Optional[float] = None,
     ) -> "GenomeView":
@@ -1281,21 +1316,25 @@ class GenomeView:
         coverage is reflected below it, so you can read strand-specific
         transcription in one track.
         """
+        eff_ref = reference if reference is not None else self._reference
 
         def _draw(ax, region):
+            t = get_theme()
+            f_col = forward_color or t.primary
+            r_col = reverse_color or t.accent
             edges = np.arange(region.start, region.end + 1, dtype=float)
-            fwd, _ = compute_coverage(bam_path, region, reference=reference,
+            fwd, _ = compute_coverage(bam_path, region, reference=eff_ref,
                                       min_mapq=min_mapq, strand="forward")
-            rev, _ = compute_coverage(bam_path, region, reference=reference,
+            rev, _ = compute_coverage(bam_path, region, reference=eff_ref,
                                       min_mapq=min_mapq, strand="reverse")
             if fwd.size:
                 fwd_step = np.append(fwd, fwd[-1])
                 rev_step = np.append(rev, rev[-1])
-                ax.fill_between(edges, fwd_step, step="post", color=forward_color, alpha=0.5, lw=0, zorder=2)
-                ax.step(edges, fwd_step, where="post", color=forward_color, lw=1.1, zorder=3)
-                ax.fill_between(edges, -rev_step, step="post", color=reverse_color, alpha=0.5, lw=0, zorder=2)
-                ax.step(edges, -rev_step, where="post", color=reverse_color, lw=1.1, zorder=3)
-            ax.axhline(0, color="#888888", lw=0.8, zorder=1)
+                ax.fill_between(edges, fwd_step, step="post", color=f_col, alpha=0.5, lw=0, zorder=2)
+                ax.step(edges, fwd_step, where="post", color=f_col, lw=1.1, zorder=3)
+                ax.fill_between(edges, -rev_step, step="post", color=r_col, alpha=0.5, lw=0, zorder=2)
+                ax.step(edges, -rev_step, where="post", color=r_col, lw=1.1, zorder=3)
+            ax.axhline(0, color=t.spine, lw=0.8, zorder=1)
             top = float(ymax) if ymax is not None else max(float(fwd.max()) if fwd.size else 0.0, float(rev.max()) if rev.size else 0.0, 1.0)
             ax.set_ylim(-top, top)
             ax.set_yticks([])
@@ -1347,13 +1386,15 @@ class GenomeView:
                 show_soft_clips=False,
             )
             if len(samples) > 1:
+                t = get_theme()
                 handles = [mpatches.Patch(facecolor=c, edgecolor="none", label=lab) for _, c, lab in samples]
                 leg = ax.legend(
                     handles=handles,
                     fontsize=_fs(8.5),
                     frameon=True,
-                    facecolor="white",
-                    edgecolor=SPINE,
+                    facecolor=t.badge_bg,
+                    edgecolor=t.spine,
+                    labelcolor=t.text_soft,
                     framealpha=0.92,
                     ncol=min(3, len(samples)),
                     loc="upper right",
@@ -1394,7 +1435,7 @@ class GenomeView:
     def add_junctions_bed(
         self,
         bed_path: str,
-        arc_color: str = SASHIMI,
+        arc_color: Optional[str] = None,
         weight: float = 1.2,
         label: str = "junction",
     ) -> "GenomeView":
@@ -1421,7 +1462,7 @@ class GenomeView:
     def add_bedpe(
         self,
         bedpe_path: str,
-        color: str = SASHIMI,
+        color: Optional[str] = None,
         weight: float = 1.8,
         label: str = "events",
         min_score: float = 0.0,
@@ -1440,10 +1481,11 @@ class GenomeView:
         ]
 
         def _draw(ax, region):
+            col = color or get_theme().accent
             heights = []
             for s, e, score in arcs:
                 draw_interaction_arc(
-                    ax, s, e, region, color=color, strength=score, max_height=1.0
+                    ax, s, e, region, color=col, strength=score, max_height=1.0
                 )
                 heights.append(score)
             top = 1.0 * max(heights, default=1.0)
@@ -1458,7 +1500,7 @@ class GenomeView:
     def add_signal(
         self,
         values,
-        color: str = COVERAGE,
+        color: Optional[str] = None,
         ylabel: str = "signal",
         ymax: Optional[float] = None,
         log: bool = False,
@@ -1484,20 +1526,23 @@ class GenomeView:
                 f"signal length {vals.size} != region length {region.length}"
             )
         if log:
-            vals = np.log1p(np.clip(vals, 0.0, None))
+            vals = np.log1p(np.clip(np.nan_to_num(vals), 0.0, None))
 
         def _draw(ax, region):
+            col = color or get_theme().coverage
             x = np.arange(region.start, region.end, dtype=float) + 0.5
             edges = np.arange(region.start, region.end + 1, dtype=float)
-            if vals.size:
-                y_step = np.append(vals, vals[-1])
-                if float(vals.min()) >= 0:
-                    _gradient_area(ax, x, vals, color, zorder=1)
+            finite = vals[np.isfinite(vals)]
+            clean = np.nan_to_num(vals)
+            if clean.size:
+                y_step = np.append(clean, clean[-1])
+                if float(clean.min()) >= 0:
+                    _gradient_area(ax, x, clean, col, zorder=1)
                 else:
-                    ax.fill_between(edges, y_step, step="post", color=color, alpha=0.4, lw=0, zorder=1)
-                ax.step(edges, y_step, where="post", color=color, lw=1.0, zorder=2)
-            lo = min(0.0, float(vals.min())) if vals.size else 0.0
-            hi = float(ymax) if ymax is not None else (float(vals.max()) if vals.size else 1.0)
+                    ax.fill_between(edges, y_step, step="post", color=col, alpha=0.4, lw=0, zorder=1)
+                ax.step(edges, y_step, where="post", color=col, lw=1.0, zorder=2)
+            lo = min(0.0, float(finite.min())) if finite.size else 0.0
+            hi = float(ymax) if ymax is not None else (float(finite.max()) if finite.size else 1.0)
             ax.set_ylim(min(lo, hi), max(hi, 1e-9))
             ax.set_yticks([])
             _range_badge(ax, min(lo, hi), max(hi, 1e-9))
@@ -1511,7 +1556,7 @@ class GenomeView:
         reference: Optional[Union[str, Reference]] = None,
         window: int = 50,
         step: int = 10,
-        color: str = "#2a9d8f",
+        color: Optional[str] = None,
         ylabel: str = "GC%",
         weight: float = 0.8,
     ) -> "GenomeView":
@@ -1535,6 +1580,7 @@ class GenomeView:
             )
 
         def _draw(ax, region):
+            col = color or get_theme().teal
             xs, gcs = [], []
             half = max(1, window // 2)
             seq_len = len(seq)
@@ -1553,8 +1599,8 @@ class GenomeView:
                 return
             x_arr = np.asarray(xs, dtype=float)
             y_arr = np.asarray(gcs, dtype=float)
-            _gradient_area(ax, x_arr, y_arr, color, zorder=1)
-            ax.step(x_arr, y_arr, where="mid", color=color, lw=1.0, zorder=2)
+            _gradient_area(ax, x_arr, y_arr, col, zorder=1)
+            ax.step(x_arr, y_arr, where="mid", color=col, lw=1.0, zorder=2)
             ax.set_xlim(region.start, region.end)
             ax.set_ylim(0, 100)
             ax.set_yticks([])
@@ -1564,7 +1610,7 @@ class GenomeView:
         self.tracks.append(Track(weight=weight, kind="gc", draw=_draw))
         return self
 
-    def add_variants(self, source: str, color: str = "#e0492f") -> "GenomeView":
+    def add_variants(self, source: str, color: Optional[str] = None) -> "GenomeView":
         """Mark variants from a VCF/BED file as ``REF>ALT`` across every track.
 
         Parses the file and registers the sites (like :meth:`add_sites`), so the
@@ -1575,13 +1621,13 @@ class GenomeView:
         sites = _parse_variants(source, region.chrom)
         self.sites.update(sites)
         for pos in sites:
-            self._site_colors[pos] = color
+            self._site_colors[pos] = color  # None -> resolved to active theme accent at render time
         return self
 
     def add_arc(
         self,
         pairs,
-        color: str = SASHIMI,
+        color: Optional[str] = None,
         weight: float = 2.0,
         label: str = "interaction",
         max_height: float = 1.0,
@@ -1594,13 +1640,14 @@ class GenomeView:
         """
 
         def _draw(ax, region):
+            col = color or get_theme().accent
             heights = []
             for item in pairs:
                 if len(item) == 2:
                     s, e, strength = item[0], item[1], 1.0
                 else:
                     s, e, strength = item[0], item[1], float(item[2])
-                draw_interaction_arc(ax, s, e, region, color=color,
+                draw_interaction_arc(ax, s, e, region, color=col,
                                      strength=strength, max_height=max_height)
                 heights.append(strength)
             top = max_height * max(heights, default=1.0)
@@ -1627,7 +1674,7 @@ class GenomeView:
     def add_mod_fraction(
         self,
         sites,
-        color: str = SASHIMI,
+        color: Optional[str] = None,
         ymax: float = 1.0,
         weight: float = 1.0,
         label: str = "mod%",
@@ -1640,9 +1687,9 @@ class GenomeView:
         """
         import matplotlib.patches as mpatches
 
-        parsed = self._parse_mod_fraction_entries(sites, default_color=color)
-
         def _draw(ax, region):
+            col = color or get_theme().accent
+            parsed = self._parse_mod_fraction_entries(sites, default_color=col)
             for pos, (frac, site_color) in parsed.items():
                 if not region.overlaps(pos, pos + 1):
                     continue
@@ -1667,7 +1714,7 @@ class GenomeView:
         bam_path: str,
         reference: Optional[Union[str, Reference]] = None,
         min_mapq: int = 0,
-        color: str = "#e0492f",
+        color: Optional[str] = None,
         weight: float = 1.0,
         label: str = "VAF",
     ) -> "GenomeView":
@@ -1685,11 +1732,12 @@ class GenomeView:
             np.divide(mism, depths, out=frac, where=depths > 0)
 
         def _draw(ax, region):
+            col = color or get_theme().accent
             edges = np.arange(region.start, region.end + 1, dtype=float)
             if frac.size:
                 y_step = np.append(frac, frac[-1])
-                ax.fill_between(edges, y_step, step="post", color=color, alpha=0.85, lw=0, zorder=2)
-                ax.step(edges, y_step, where="post", color=color, lw=1.1, zorder=3)
+                ax.fill_between(edges, y_step, step="post", color=col, alpha=0.85, lw=0, zorder=2)
+                ax.step(edges, y_step, where="post", color=col, lw=1.1, zorder=3)
             ax.set_xlim(region.start, region.end)
             top = float(frac.max()) if frac.size else 1.0
             ylim_top = max(top, 1e-6) * 1.1
@@ -1706,7 +1754,7 @@ class GenomeView:
         bam_path: str,
         reference: Optional[Union[str, Reference]] = None,
         min_mapq: int = 0,
-        color: str = "#e63946",
+        color: Optional[str] = None,
         weight: float = 1.0,
         max_reads: Optional[int] = None,
         label: str = "conversion",
@@ -1750,11 +1798,12 @@ class GenomeView:
         frac = np.divide(conv, depth, out=np.zeros_like(conv), where=depth > 0)
 
         def _draw(ax, region):
+            col = color or get_theme().accent
             edges = np.arange(region.start, region.end + 1, dtype=float)
             if frac.size:
                 y_step = np.append(frac, frac[-1])
-                ax.fill_between(edges, y_step, step="post", color=color, alpha=0.85, lw=0, zorder=2)
-                ax.step(edges, y_step, where="post", color=color, lw=1.1, zorder=3)
+                ax.fill_between(edges, y_step, step="post", color=col, alpha=0.85, lw=0, zorder=2)
+                ax.step(edges, y_step, where="post", color=col, lw=1.1, zorder=3)
             ax.set_xlim(region.start, region.end)
             top = float(frac.max()) if frac.size else 1.0
             ax.set_ylim(0, max(top, 1e-6) * 1.1)
@@ -1769,7 +1818,7 @@ class GenomeView:
         self,
         motif: str,
         reference: Optional[Union[str, Reference]] = None,
-        color: str = "#8e7cc3",
+        color: Optional[str] = None,
         weight: float = 0.7,
         label: str = "motif",
         max_hits: int = 500,
@@ -1800,11 +1849,12 @@ class GenomeView:
 
         def _draw(ax, region):
             import matplotlib.patches as mpatches
+            col = color or get_theme().plum
             for pos, ln in hits:
                 ax.add_patch(
                     mpatches.Rectangle(
                         (pos, 0.05), ln, 0.55,
-                        facecolor=color, edgecolor="none", alpha=0.9, zorder=2,
+                        facecolor=col, edgecolor="none", alpha=0.9, zorder=2,
                     )
                 )
             ax.set_xlim(region.start, region.end)
@@ -1817,7 +1867,7 @@ class GenomeView:
 
     @staticmethod
     def _parse_mod_fraction_entries(
-        sites, default_color: str = SASHIMI
+        sites, default_color: Optional[str] = None
     ) -> Dict[int, Tuple[float, str]]:
         """Normalise a mod-fraction spec to ``{0-based pos: (fraction, color)}``.
 
@@ -1828,10 +1878,11 @@ class GenomeView:
         - iterable of ``(pos, fraction)``, ``(pos, strand, label, fraction)``,
           or ``(pos, strand, label, fraction, color)``.
         """
+        eff_default = default_color or get_theme().accent
         out: Dict[int, Tuple[float, str]] = {}
         if hasattr(sites, "items"):
             for pos, vals in sites.items():
-                site_color = default_color
+                site_color = eff_default
                 if isinstance(vals, (tuple, list)):
                     if len(vals) >= 4:
                         frac = float(vals[2])
@@ -1847,7 +1898,7 @@ class GenomeView:
                 out[int(pos)] = (max(0.0, min(1.0, frac)), site_color)
         else:
             for item in sites:
-                site_color = default_color
+                site_color = eff_default
                 if len(item) >= 5:
                     pos, frac, site_color = item[0], float(item[3]), str(item[4])
                 elif len(item) == 4:
@@ -1968,10 +2019,13 @@ class GenomeView:
 
         self.tracks.append(Track(weight=weight, kind="reads", draw=_draw))
         if self._show_legend:
-            items = build_legend_items(color_by, reads, group_by, basemod_sites or self._base_mods)
-            if items:
-                self.add_legend_items(items)
-            elif color_by == "mapq":
+            mods_ref = basemod_sites
+            self._legend_builders.append(
+                lambda: build_legend_items(
+                    color_by, reads, group_by, mods_ref or self._base_mods
+                )
+            )
+            if color_by == "mapq":
                 self._continuous_legend = ("MAPQ", colormap, 0.0, 60.0)
         return self
 
@@ -1980,7 +2034,7 @@ class GenomeView:
         bam_path: Optional[str] = None,
         reads: Optional[List[Read]] = None,
         min_counts: int = 1,
-        arc_color: str = SASHIMI,
+        arc_color: Optional[str] = None,
         weight: float = 1.2,
     ) -> "GenomeView":
         """Add a splice-junction (sashimi) track above the reads.
@@ -2003,13 +2057,16 @@ class GenomeView:
 
     def add_sequence(
         self,
-        reference: Union[str, Reference],
+        reference: Optional[Union[str, Reference]] = None,
         weight: float = 0.5,
     ) -> "GenomeView":
         """Add a reference-base sequence row (requires the reference fasta)."""
         region = self.region
-        opened = not isinstance(reference, Reference)
-        ref = reference if isinstance(reference, Reference) else Reference(reference)
+        ref_in = reference if reference is not None else self._reference
+        if ref_in is None:
+            raise ValueError("add_sequence requires a reference fasta")
+        opened = not isinstance(ref_in, Reference)
+        ref = ref_in if isinstance(ref_in, Reference) else Reference(ref_in)
         seq = ref.get(region.chrom, region.start, region.end)
         if opened:
             ref.close()
@@ -2043,7 +2100,7 @@ class GenomeView:
 
     def add_sites(self, sites: Dict[int, str]) -> "GenomeView":
         """Add vertical site markers across every track: ``{0-based pos: label}``."""
-        self.sites.update(sites)
+        self.sites.update({int(k): str(v) for k, v in sites.items()})
         return self
 
     def add_blank(self, weight: float = 0.3, label: Optional[str] = None) -> "GenomeView":
@@ -2097,7 +2154,10 @@ class GenomeView:
             fig.set_facecolor(theme.facecolor)
         lay = self.layout
         heights = [max(float(t.weight), 1e-3) for t in self.tracks]
-        will_legend = bool(self._show_legend and self._legend_items)
+        resolved_legend: List[Tuple[str, str]] = list(self._legend_items)
+        for builder in self._legend_builders:
+            resolved_legend.extend(builder())
+        will_legend = bool(self._show_legend and resolved_legend)
         will_cbar = bool(self._show_legend and not will_legend and self._continuous_legend)
         top = lay.resolve_top(
             has_sites=bool(self.sites),
@@ -2135,7 +2195,11 @@ class GenomeView:
 
         # Site markers & highlight regions across all genomic (shared-x) tracks.
         if self.sites and shared_axes:
-            draw_sites(shared_axes, region, self.sites, site_colors=self._site_colors)
+            resolved_site_colors = {
+                pos: (col if col is not None else theme.accent)
+                for pos, col in self._site_colors.items()
+            }
+            draw_sites(shared_axes, region, self.sites, site_colors=resolved_site_colors)
 
         if self._highlight_regions and shared_axes:
             for start, end, hcolor, halpha in self._highlight_regions:
@@ -2191,7 +2255,7 @@ class GenomeView:
 
             seen_labels = set()
             deduped = []
-            for label, color in self._legend_items:
+            for label, color in resolved_legend:
                 if label not in seen_labels:
                     seen_labels.add(label)
                     deduped.append((label, color))
@@ -2199,9 +2263,8 @@ class GenomeView:
                 Patch(facecolor=color, edgecolor="none", label=label)
                 for label, color in deduped
             ]
-            leg_target = fig if not is_subfig else shared_axes[0]
             if not is_subfig:
-                leg_target.legend(
+                fig.legend(
                     handles=handles,
                     loc="lower right",
                     bbox_to_anchor=(right_edge, top + 0.012),
@@ -2216,7 +2279,7 @@ class GenomeView:
                     ncol=min(len(handles), lay.legend_ncol),
                 )
             elif shared_axes:
-                leg_target.legend(
+                shared_axes[0].legend(
                     handles=handles,
                     loc="lower right",
                     bbox_to_anchor=(1.0, 1.04),
@@ -2285,9 +2348,11 @@ class GenomeView:
     def savefig(self, out_path: str, dpi: Optional[int] = None, **kwargs) -> None:
         fig = self.render()
         kwargs.setdefault("facecolor", fig.get_facecolor())
-        fig.savefig(out_path, dpi=dpi or self.dpi, bbox_inches="tight", **kwargs)
-        plt.close(fig)
-        self.close()
+        try:
+            fig.savefig(out_path, dpi=dpi or self.dpi, bbox_inches="tight", **kwargs)
+        finally:
+            plt.close(fig)
+            self.close()
 
     def savefig_all(
         self,

@@ -74,6 +74,8 @@ def from_config(config_path) -> GenomeView:
     path = Path(fspath(config_path)).resolve()
     base_dir = path.parent
     cfg = _load_dict(path)
+    if not isinstance(cfg, dict):
+        raise ValueError(f"Config {path!s} must be a top-level mapping/object")
 
     if "region" not in cfg:
         raise ValueError(f"Config {path!s} is missing required top-level 'region'")
@@ -96,12 +98,30 @@ def from_config(config_path) -> GenomeView:
     if "show_legend" in cfg:
         view.set_legend(bool(cfg["show_legend"]))
 
-    for entry in cfg.get("tracks", []):
+    raw_tracks = cfg.get("tracks", [])
+    if not isinstance(raw_tracks, list):
+        raise ValueError(f"Config {path!s} 'tracks' must be a list of track tables")
+
+    for entry in raw_tracks:
+        if not isinstance(entry, dict):
+            raise ValueError(f"Each track entry in {path!s} must be a mapping/object")
         spec = dict(entry)
         ttype = str(spec.pop("type", "")).strip().lower()
+        if not ttype:
+            raise ValueError(f"Track entry in {path!s} is missing required 'type'")
         for pk in _PATH_KEYS:
             if pk in spec:
                 spec[pk] = _resolve_rel(base_dir, spec[pk])
+        if "samples" in spec and isinstance(spec["samples"], list):
+            resolved_samples = []
+            for item in spec["samples"]:
+                if isinstance(item, (list, tuple)) and len(item) >= 1:
+                    resolved_samples.append(
+                        (_resolve_rel(base_dir, item[0]), *item[1:])
+                    )
+                else:
+                    resolved_samples.append(item)
+            spec["samples"] = resolved_samples
         if ttype == "sites" and "sites" in spec:
             spec["sites"] = {int(k): str(v) for k, v in spec["sites"].items()}
         view.add(ttype, **spec)

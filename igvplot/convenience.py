@@ -180,7 +180,9 @@ def summary(
     region = Region.from_any(region)
     reads = fetch_reads(bam_path, region, reference=reference, min_mapq=min_mapq)
     depths, mism = compute_coverage(bam_path, region, reference=reference, min_mapq=min_mapq)
-    sizes = compute_insert_sizes(bam_path, region, min_mapq=min_mapq)
+    sizes = compute_insert_sizes(
+        bam_path, region, min_mapq=min_mapq, reference=reference
+    )
     juncs = junction_counts(reads, region)
     n = depths.size
     return {

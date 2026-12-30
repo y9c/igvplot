@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick Start — igvplot</title>
+<meta name="description" content="Install and run igvplot via Python, TOML/JSON, or CLI.">
+<script>try{var t=localStorage.getItem('igvplot-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+<link rel="stylesheet" href="assets/css/site.css?v=0.1.6">
+</head>
+<body>
+<header class="site-header">
+  <div class="header-left">
+    <button id="nav-toggle" class="icon-btn nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <a class="brand-link" href="index.html">
+      <img class="brand-mark brand-mark-light" src="logo.svg" alt="igvplot">
+      <img class="brand-mark brand-mark-dark" src="logo-dark.svg" alt="igvplot">
+    </a>
+    <span class="version-tag">v0.1.6</span>
+  </div>
+  <div class="header-right">
+    <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme"></button>
+    <a class="header-link" href="https://pypi.org/project/igvplot/" target="_blank" rel="noopener"><span>PyPI</span></a>
+    <a class="header-link" href="https://github.com/y9c/igvplot" target="_blank" rel="noopener">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-2.1c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.26 5.67.41.35.78 1.05.78 2.12v3.14c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+      <span>GitHub</span>
+    </a>
+  </div>
+  <div id="read-progress" class="read-progress" aria-hidden="true"></div>
+</header>
+
+<div class="site-shell">
+  <nav class="site-nav" aria-label="Main">
+    <div class="search-box">
+      <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="site-search" class="site-search-input" type="search" placeholder="Search docs&hellip;" autocomplete="off">
+      <span class="search-kbd">/</span>
+      <div id="site-search-results" class="site-search-results" role="listbox" hidden></div>
+    </div>
+    <div>
+      <div class="nav-section-label">Documentation</div>
+      <ul class="nav-list"><li class="nav-item"><a href="index.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10.5 9-7 9 7V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a></li><li class="nav-item active"><a aria-current="page" href="quickstart.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>Quick Start</a></li><li class="nav-item"><a href="gallery.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>Visual Gallery</a></li><li class="nav-item"><a href="tracks.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>Tracks &amp; Plugins</a></li><li class="nav-item"><a href="themes.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>Themes &amp; Layout</a></li><li class="nav-item"><a href="cli.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8"/></svg>CLI &amp; Config</a></li></ul>
+    </div>
+    <div class="nav-install">
+      <strong>Quick Install</strong>
+      Python &ge; 3.9 &middot; pysam &middot; matplotlib
+      <code>pip install igvplot</code>
+    </div>
+  </nav>
+
+  <div class="site-main">
+    <main class="site-content" id="content">
+      
+<h1>Quick Start</h1>
+<p class="lead">Install <code>igvplot</code> from PyPI and generate publication-ready genomic figures in a few lines of Python or a declarative config file.</p>
+
+<h2 id="install">Installation</h2>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code>pip install igvplot</code></pre></div>
+<p>Optional BigWig support (falls back automatically to UCSC <code>bigWigToBedGraph</code> if installed):</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code>pip install &quot;igvplot[bigwig]&quot;</code></pre></div>
+<p>GenBank (<code>.gb</code>/<code>.gbk</code>) and GFF3/GTF (plain or <code>.gz</code>) annotations work out of the box with zero extra dependencies. Requires Python &ge; 3.9, <code>pysam</code>, <code>matplotlib</code>, <code>numpy</code>, <code>dna-features-viewer</code>, and <code>biopython</code>.</p>
+
+<h2 id="one-call">One-Call <code>plot_view()</code></h2>
+<p>For standard alignment + coverage + gene-feature loci, <code>igvplot.plot_view()</code> builds and saves a complete figure in one call:</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code>import igvplot
+
+view = igvplot.plot_view(
+    bam_path=&quot;sample.bam&quot;,
+    region=&quot;chr1:1,000-2,000&quot;,   # 1-based inclusive (internal coords are 0-based)
+    features=&quot;annotation.gb&quot;,
+    reference=&quot;genome.fa&quot;,
+    sites={1050: &quot;m6A&quot;},
+    sashimi=True,
+    theme=&quot;editorial&quot;,
+    out_path=&quot;locus.png&quot;,
+)</code></pre></div>
+
+<h2 id="fluent">Fluent <code>IGV</code> Builder</h2>
+<p><code>IGV</code>, <code>GenomeView</code>, and <code>AlignmentView</code> are aliases for the same builder class. Call order defines top-to-bottom track order, and using <code>with IGV(...)</code> guarantees the reference FASTA handle is closed cleanly:</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code>from igvplot import IGV
+
+with IGV(&quot;chr1:1,000-2,000&quot;, reference=&quot;genome.fa&quot;, theme=&quot;nature&quot;) as igv:
+    (
+        igv
+        .add_ideogram(chrom_length=248_956_422)
+        .add_sashimi(&quot;rna.bam&quot;)
+        .add_transcripts(&quot;gencode.gtf.gz&quot;)
+        .add_coverage(&quot;rna.bam&quot;)
+        .add_reads(
+            &quot;rna.bam&quot;,
+            color_by=&quot;tag:CB&quot;,
+            group_by=&quot;tag:CB&quot;,
+            max_reads=120,
+            sample_seed=42,
+        )
+        .add_sequence()
+        .savefig(&quot;locus.png&quot;)
+    )</code></pre></div>
+
+<h2 id="config">Declarative TOML / JSON Config</h2>
+<p>Define reusable, version-controlled figure recipes without writing Python:</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code># locus.toml
+region = &quot;chrTest:6,930-7,200&quot;
+reference = &quot;data/genome.fa&quot;
+theme = &quot;editorial&quot;
+figsize = [15, 9]
+dpi = 150
+
+[layout]
+track_spacing = 0.09
+show_grid = true
+
+[[tracks]]
+type = &quot;sashimi&quot;
+bam_path = &quot;data/sample.bam&quot;
+
+[[tracks]]
+type = &quot;coverage&quot;
+bam_path = &quot;data/sample.bam&quot;
+
+[[tracks]]
+type = &quot;reads&quot;
+bam_path = &quot;data/sample.bam&quot;
+color_by = &quot;strand&quot;
+view_as_pairs = true</code></pre></div>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code># Render from Python or CLI:
+igvplot --config locus.toml -o locus.png
+# Python:
+import igvplot
+igvplot.from_config(&quot;locus.toml&quot;).savefig(&quot;locus.png&quot;)</code></pre></div>
+
+<h2 id="qc">Region QC Summary</h2>
+<p>Inspect alignment depth, mismatch/indel counts, splice junctions, and insert-size statistics programmatically:</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code>stats = igvplot.summary(&quot;sample.bam&quot;, &quot;chr1:1,000-2,000&quot;, reference=&quot;genome.fa&quot;)
+print(stats[&quot;n_reads&quot;], stats[&quot;mean_depth&quot;], stats[&quot;insert_median&quot;])</code></pre></div>
+
+      <footer class="site-footer">
+        <span>igvplot v0.1.6 &middot; MIT License</span>
+        <span>All figures batch-generated by <code>examples/generate_gallery.py</code> &middot; <a href="https://github.com/y9c/igvplot">y9c/igvplot</a></span>
+      </footer>
+    </main>
+    <aside class="site-toc" aria-label="On this page"><div class="toc-title">On this page</div><ul class="toc-list"><li><a href="#install">Installation</a></li><li><a href="#one-call">One-Call plot_view</a></li><li><a href="#fluent">Fluent IGV Builder</a></li><li><a href="#config">Declarative TOML / JSON</a></li><li><a href="#qc">Region QC Summary</a></li></ul></aside>
+  </div>
+</div>
+
+<div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Image preview">
+  <img id="lightbox-img" src="" alt="">
+  <div id="lightbox-caption" class="lightbox-caption"></div>
+</div>
+
+<script>window.IGVPLOT_SEARCH_INDEX = [{"title": "Home", "section": "Overview", "url": "index.html", "keywords": "igvplot install bam coverage reads matplotlib"}, {"title": "Quick Start & Installation", "section": "Quick Start", "url": "quickstart.html#install", "keywords": "pip install pysam bigwig conda"}, {"title": "One-Call plot_view()", "section": "Quick Start", "url": "quickstart.html#one-call", "keywords": "plot_view quick convenience bam features"}, {"title": "Fluent IGV Builder", "section": "Quick Start", "url": "quickstart.html#fluent", "keywords": "IGV GenomeView context manager add_reads add_coverage"}, {"title": "Declarative TOML / JSON Config", "section": "Quick Start", "url": "quickstart.html#config", "keywords": "from_config toml json declarative"}, {"title": "Visual Gallery (18 Figures)", "section": "Gallery", "url": "gallery.html", "keywords": "gallery figures examples hero dark gwas hic basemod"}, {"title": "Alignment & Read Tracks", "section": "Tracks", "url": "tracks.html#alignment", "keywords": "add_reads add_coverage add_sashimi add_base_composition add_sequence tag:CB"}, {"title": "Epitranscriptomics Tracks", "section": "Tracks", "url": "tracks.html#epitranscriptomics", "keywords": "m6A GLORI m5C bisulfite add_conversion_fraction add_base_mods add_mod_fraction add_motifs DRACH"}, {"title": "Multi-Omics, GWAS & Cancer Tracks", "section": "Tracks", "url": "tracks.html#multiomics", "keywords": "add_ideogram add_manhattan add_lollipop add_heatmap add_methylation add_cnv add_baf add_coverage_diff add_conservation add_domains add_transcripts"}, {"title": "Chromatin, Hi-C & Utility Tracks", "section": "Tracks", "url": "tracks.html#chromatin", "keywords": "add_hic add_tads add_arc add_bedpe add_gc add_signal add_bed_features add_scale_bar"}, {"title": "Custom Track Plugins (@register_track)", "section": "Tracks", "url": "tracks.html#plugins", "keywords": "register_track TrackRegistry view.add custom plugin"}, {"title": "Built-in Themes (JSON)", "section": "Themes & Layout", "url": "themes.html#presets", "keywords": "editorial nature dark minimal mono theme.json register_theme"}, {"title": "LayoutConfig & MultiPanel compose()", "section": "Themes & Layout", "url": "themes.html#layout", "keywords": "LayoutConfig set_layout compose MultiPanel savefig_all svg pdf"}, {"title": "CLI Reference", "section": "CLI & Config", "url": "cli.html", "keywords": "igvplot cli command line vcf bed vaf --config --theme --color-by"}, {"title": "Default Locus View", "section": "Gallery · alignment", "url": "gallery.html#gallery_hero", "keywords": "Default Locus View alignment Sashimi splice arcs, type-coloured gene features, gradient coverage with variant pileup, paired & spliced reads, and colour-coded reference sequence. gallery_hero.png"}, {"title": "Base-Resolution Zoom", "section": "Gallery · alignment", "url": "gallery.html#gallery_base_level", "keywords": "Base-Resolution Zoom alignment Every aligned read base rendered with adaptive font sizing against the reference row; SNPs, insertions (+), and deletions (−) align to the single base. gallery_base_level.png"}, {"title": "Pair Orientation & Strand Grouping", "section": "Gallery · alignment", "url": "gallery.html#gallery_color_pair", "keywords": "Pair Orientation & Strand Grouping alignment Reads coloured by mate orientation (FF/FR/RF/RR), clustered by strand with mate connectors and soft-clip bars. gallery_color_pair.png"}, {"title": "Read Group Clustering", "section": "Gallery · alignment", "url": "gallery.html#gallery_color_readgroup", "keywords": "Read Group Clustering alignment Strict row-isolated vertical bands by read group (or single-cell BAM tag via tag:CB) with inline group pills and dividers. gallery_color_readgroup.png"}, {"title": "Continuous MAPQ Colorbar", "section": "Gallery · alignment", "url": "gallery.html#gallery_color_mapq", "keywords": "Continuous MAPQ Colorbar alignment Reads shaded continuously by mapping quality (0–60) with a compact top-right horizontal colorbar. gallery_color_mapq.png"}, {"title": "m6A GLORI Conversion Overview", "section": "Gallery · epitranscriptomics", "url": "gallery.html#gallery_basemod", "keywords": "m6A GLORI Conversion Overview epitranscriptomics Negative-method GLORI view: unmodified A→G / T→C conversions pop in red while protected m6A sites dip to ~0% on the conversion ratio track. gallery_basemod.png"}, {"title": "m6A GLORI Intron Zoom", "section": "Gallery · epitranscriptomics", "url": "gallery.html#gallery_basemod_zoom", "keywords": "m6A GLORI Intron Zoom epitranscriptomics Base-level zoom across a spliced forward-gene intron showing exon-block separation and single-base protection at m6A sites. gallery_basemod_zoom.png"}, {"title": "m5C Stoichiometry & Bisulfite Reads", "section": "Gallery · epitranscriptomics", "url": "gallery.html#gallery_epigenetics", "keywords": "m5C Stoichiometry & Bisulfite Reads epitranscriptomics Per-site modification stoichiometry bars (add_mod_fraction) aligned above bisulfite C→T conversion pileups. gallery_epigenetics.png"}, {"title": "Multi-Sample Coverage Overlay", "section": "Gallery · comparison", "url": "gallery.html#gallery_overlay", "keywords": "Multi-Sample Coverage Overlay comparison Multiple replicate coverage profiles overlaid on one shared axis with translucent highlight intervals. gallery_overlay.png"}, {"title": "Multi-Sample Splicing & Strand Comparison", "section": "Gallery · comparison", "url": "gallery.html#gallery_compare", "keywords": "Multi-Sample Splicing & Strand Comparison comparison Sense/antisense strand coverage, stacked multi-sample sashimi arcs, and overlaid read alignments. gallery_compare.png"}, {"title": "GWAS & Multi-Omics Regional View", "section": "Gallery · multiomics", "url": "gallery.html#gallery_gwas_multiomics", "keywords": "GWAS & Multi-Omics Regional View multiomics Chromosome ideogram, LocusZoom regional Manhattan with LD r² colouring, directional lollipop effects, 6-cell-type heatmap, and GENCODE isoforms (theme='nature'). gallery_gwas_multiomics.png"}, {"title": "Cancer Epigenome, CNV & Conservation", "section": "Gallery · multiomics", "url": "gallery.html#gallery_cancer_epigenome", "keywords": "Cancer Epigenome, CNV & Conservation multiomics CNV log2 segments + bin scatter, Tumor vs Normal Gaussian-smoothed CpG methylation, bidirectional PhyloP conservation, and auto-packed cCRE capsules. gallery_cancer_epigenome.png"}, {"title": "Multi-Panel Publication Layout", "section": "Gallery · multiomics", "url": "gallery.html#gallery_multipanel", "keywords": "Multi-Panel Publication Layout multiomics Two independent GenomeView panels composed via igvplot.compose() with automatic A/B labels, BAF/LOH, differential coverage, and splicing. gallery_multipanel.png"}, {"title": "Per-Base A/C/G/T Allele Composition", "section": "Gallery · alignment", "url": "gallery.html#gallery_base_composition", "keywords": "Per-Base A/C/G/T Allele Composition alignment Stacked nucleotide composition bars (add_base_composition) aligned to base-resolution read pileups. gallery_base_composition.png"}, {"title": "Dark Theme Showcase", "section": "Gallery · themes", "url": "gallery.html#gallery_theme_dark", "keywords": "Dark Theme Showcase themes Built-in theme='dark' harmonising ideogram, sashimi, multi-isoform transcripts, gradient coverage, and categorical reads. gallery_theme_dark.png"}, {"title": "Hi-C Contact Map & TAD Boundaries", "section": "Gallery · chromatin", "url": "gallery.html#gallery_hic", "keywords": "Hi-C Contact Map & TAD Boundaries chromatin Scale bar, Hi-C contact heatmap, TAD boundary triangles, gene features, coverage, and read alignments. gallery_hic.png"}, {"title": "Variant-Centred VAF & Base Mods", "section": "Gallery · epitranscriptomics", "url": "gallery.html#gallery_variants", "keywords": "Variant-Centred VAF & Base Mods epitranscriptomics Variant-centred locus with VAF summary in title and strand-aware modification markers. gallery_variants.png"}, {"title": "GC Content, Signals, Loops & VCF", "section": "Gallery · chromatin", "url": "gallery.html#gallery_tracks", "keywords": "GC Content, Signals, Loops & VCF chromatin GC% profile, generic numeric signal, chromatin interaction loops (add_arc), VCF markers, coverage, and reads. gallery_tracks.png"}];</script>
+<script src="assets/js/site.js?v=0.1.6"></script>
+</body>
+</html>

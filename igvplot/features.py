@@ -74,9 +74,10 @@ def load_features(
     elif isinstance(source, (str, bytes)):
         record = _load_from_path(fspath(source), region=region)
     elif isinstance(source, list):
+        max_end = max((int(getattr(f, "end", 0)) for f in source), default=0)
         record = GraphicRecord(
             first_index=0,
-            sequence_length=int(1e9),
+            sequence_length=max(int(1e9), max_end + 1),
             features=source,
         )
     elif _looks_like_biopython_record(source):
@@ -114,7 +115,12 @@ def _load_from_genbank(path: str, region: Optional[Region] = None) -> GraphicRec
     if not records:
         raise FeaturesError(f"No GenBank records found in {path!r}")
     if region is not None and len(records) > 1:
-        ids = [r.id for r in records]
+        ids = []
+        for r in records:
+            if r.id:
+                ids.append(r.id)
+            if r.name and r.name != r.id:
+                ids.append(r.name)
         target = _resolve_contig(region.chrom, ids)
         for rec in records:
             if rec.id == target or rec.name == target:
@@ -152,7 +158,11 @@ def _load_from_gff(path: str, region: Optional[Region] = None) -> GraphicRecord:
     with _open_text(path) as handle:
         for line in handle:
             line = line.strip()
-            if not line or line.startswith("#"):
+            if not line:
+                continue
+            if line.startswith("##FASTA"):
+                break
+            if line.startswith("#"):
                 continue
             parts = line.split("\t")
             if len(parts) < 9:

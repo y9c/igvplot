@@ -166,6 +166,8 @@ class Theme:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Theme":
         """Build a :class:`Theme` from a dict (unknown keys are ignored)."""
+        if not isinstance(data, dict):
+            raise ValueError(f"Theme data must be a JSON object/dict, got {type(data).__name__}")
         valid = {f.name for f in fields(cls)}
         cleaned: Dict[str, Any] = {}
         for k, v in data.items():
@@ -173,6 +175,8 @@ class Theme:
                 continue
             if k in ("font_family", "categorical") and isinstance(v, list):
                 v = tuple(v)
+            elif k == "spine_width":
+                v = float(v)
             cleaned[k] = v
         return cls(**cleaned)
 
@@ -180,7 +184,12 @@ class Theme:
     def from_file(cls, path: Union[str, Path]) -> "Theme":
         """Load a :class:`Theme` from a ``.json`` file."""
         p = Path(fspath(path))
+        if not p.is_file():
+            raise FileNotFoundError(f"Theme file not found: {p}")
         data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"Theme file {p} must contain a JSON object")
+        data.setdefault("name", p.stem)
         return cls.from_dict(data)
 
     def to_dict(self) -> Dict[str, Any]:

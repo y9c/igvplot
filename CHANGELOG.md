@@ -4,6 +4,46 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.6] - 2026-12-31
+
+### Added
+- **Static HTML documentation website** (`docs/` + `scripts/build_docs.py` +
+  `.github/workflows/pages.yml`): multi-page editorial docs site with light/dark
+  mode, instant `/` search, sticky TOC, copy-code buttons, live JSON theme
+  swatches, and an interactive filterable 18-figure gallery with lightbox zoom.
+- **Unified batch figure generation** (`examples/generate_gallery.py` +
+  `make gallery` / `make docs`): canonical `GALLERY_REGISTRY` with `--list`,
+  `--only`, and `--check-readme` to regenerate and verify 100% of README and
+  docs figures in one command.
+- **Comprehensive bug-audit regression suite** (`tests/test_bug_audit.py`,
+  now 107 passing tests).
+
+### Fixed
+- **Packaging (Python 3.9/3.10)**: added `"tomli>=2.0; python_version < '3.11'"`
+  to `dependencies` so `.toml` configs work on clean Python 3.9/3.10 installs.
+- **CLI**: fixed interactive mode (`args.out is None`) calling `plt.show()`
+  without rendering; filtered `--sites` / `--highlight-regions` / `--basemod`
+  by chromosome (with `chr1` ↔ `1` alias matching); stopped `--config` mode
+  from overwriting config `dpi`; wrapped region parsing in error handling.
+- **Theme propagation**: `draw_read_track`, `build_legend_items`,
+  `draw_coverage_track`, `draw_sashimi_track`, `draw_sites`, `add_scale_bar`,
+  `add_tads`, `add_bed_features`, `add_coverage_overlay`, `add_reads_overlay`,
+  and `add_variants` now honour the active `Theme` (resolved lazily at render).
+- **Reference inheritance & bioinformatics correctness**: `add_coverage`,
+  `add_coverage_overlay`, `add_coverage_strands`, `add_coverage_diff`,
+  `add_sequence`, and `compute_insert_sizes` now inherit `GenomeView._reference`;
+  `Reference.get()` slices from the 4 kb chunk cache; ambiguous `N` bases are
+  no longer counted as mismatches/variants; `junction_counts` no longer merges
+  distinct boundary-crossing introns; `fetch_reads(max_reads=0)` returns `[]`;
+  `compute_coverage(strand=...)` validates and normalises `+`/`-` aliases;
+  GFF3 parsers stop at `##FASTA` and split multi-parent `Parent=tx1,tx2` exons.
+- **Rendering & input safety**: added safe `_get_renderer()` fallback for
+  PDF/SVG/PS backends; guarded all quantitative/heatmap tracks against all-`NaN`
+  arrays; clamped BigWig queries to chromosome length; fixed `display_mode="full"`
+  row clipping on non-overlapping reads, `color_by="basemod"` intron skipping,
+  zero-count sashimi `ZeroDivisionError`, acrocentric ideograms, `MultiPanel`
+  legend edge case, and figure/FASTA cleanup in `try...finally`.
+
 ## [0.1.5] - 2026-12-30
 
 ### Added

@@ -85,7 +85,8 @@ def draw_ideogram_track(
         c0 = int(clen * 0.36)
         c1 = int(clen * 0.41)
     else:
-        c0, c1 = int(centromere[0]), int(centromere[1])
+        c0 = max(0, min(int(centromere[0]), clen))
+        c1 = max(c0, min(int(centromere[1]), clen))
 
     # Default rhythmic Giemsa-like bands when no cytoBand table is supplied
     if bands is None:
@@ -99,28 +100,32 @@ def draw_ideogram_track(
 
     h = 0.42
     # Two arms (p-arm and q-arm) with rounded ends and centromere pinch
-    p_box = mpatches.FancyBboxPatch(
-        (0, -h),
-        max(c0, 1),
-        2 * h,
-        boxstyle=f"round,pad=0,rounding_size={h * 0.85}",
-        facecolor=t.ideogram_band_light,
-        edgecolor=t.ideogram_border,
-        linewidth=0.9,
-        zorder=2,
-    )
-    q_box = mpatches.FancyBboxPatch(
-        (c1, -h),
-        max(clen - c1, 1),
-        2 * h,
-        boxstyle=f"round,pad=0,rounding_size={h * 0.85}",
-        facecolor=t.ideogram_band_light,
-        edgecolor=t.ideogram_border,
-        linewidth=0.9,
-        zorder=2,
-    )
-    ax.add_patch(p_box)
-    ax.add_patch(q_box)
+    p_box = None
+    if c0 > 0:
+        p_box = mpatches.FancyBboxPatch(
+            (0, -h),
+            c0,
+            2 * h,
+            boxstyle=f"round,pad=0,rounding_size={h * 0.85}",
+            facecolor=t.ideogram_band_light,
+            edgecolor=t.ideogram_border,
+            linewidth=0.9,
+            zorder=2,
+        )
+        ax.add_patch(p_box)
+    q_box = None
+    if c1 < clen:
+        q_box = mpatches.FancyBboxPatch(
+            (c1, -h),
+            clen - c1,
+            2 * h,
+            boxstyle=f"round,pad=0,rounding_size={h * 0.85}",
+            facecolor=t.ideogram_band_light,
+            edgecolor=t.ideogram_border,
+            linewidth=0.9,
+            zorder=2,
+        )
+        ax.add_patch(q_box)
 
     # Centromere hourglass connector (neutral tone so the red viewport box owns focus)
     if c1 > c0:
@@ -149,9 +154,9 @@ def draw_ideogram_track(
         alpha = _STAIN_ALPHA.get(str(stain).lower(), 0.35)
         if alpha <= 0 or be <= bs or str(stain).lower() == "acen":
             continue
-        if be <= c0:
+        if p_box is not None and be <= c0:
             clip_patch = p_box
-        elif bs >= c1:
+        elif q_box is not None and bs >= c1:
             clip_patch = q_box
         else:
             continue
@@ -232,8 +237,13 @@ def draw_heatmap_track(
         raise ValueError(f"add_heatmap expects a non-empty 2-D array, got shape {mat.shape}")
 
     n_rows = mat.shape[0]
-    lo = float(np.nanmin(mat)) if vmin is None else float(vmin)
-    hi = float(np.nanmax(mat)) if vmax is None else float(vmax)
+    finite = mat[np.isfinite(mat)]
+    if finite.size == 0:
+        lo = 0.0 if vmin is None else float(vmin)
+        hi = 1.0 if vmax is None else float(vmax)
+    else:
+        lo = float(finite.min()) if vmin is None else float(vmin)
+        hi = float(finite.max()) if vmax is None else float(vmax)
     if hi <= lo:
         hi = lo + 1e-6
 
@@ -419,13 +429,18 @@ def draw_manhattan_track(
     val_arr = np.asarray(values, dtype=float)
     if pos_arr.shape != val_arr.shape:
         raise ValueError("positions and values must have the same length")
+    ld_full = None
+    if ld is not None:
+        ld_full = np.asarray(ld, dtype=float)
+        if ld_full.shape != pos_arr.shape:
+            raise ValueError("ld must have the same length as positions")
     if is_pvalue:
         val_arr = -np.log10(np.clip(val_arr, 1e-300, 1.0))
 
     mask = (pos_arr >= region.start) & (pos_arr < region.end) & np.isfinite(val_arr)
     px = pos_arr[mask] + 0.5
     py = val_arr[mask]
-    ld_arr = np.asarray(ld, dtype=float)[mask] if ld is not None else None
+    ld_arr = ld_full[mask] if ld_full is not None else None
 
     if px.size == 0:
         ax.set_xlim(region.start, region.end)
@@ -552,6 +567,7 @@ def draw_base_composition_track(
         raise ValueError(
             f"counts must have shape ({region.length}, 4) for [A, C, G, T], got {arr.shape}"
         )
+    arr = np.clip(np.nan_to_num(arr), 0.0, None)
 
     totals = arr.sum(axis=1)
     valid = totals >= max(1, int(min_depth))
@@ -809,15 +825,19 @@ def draw_methylation_track(
     for si, item in enumerate(series):
         pos = np.asarray(item["positions"], dtype=float)
         beta = np.asarray(item["beta"], dtype=float)
+        if pos.shape != beta.shape:
+            raise ValueError("methylation positions and beta must have the same length")
         cov = item.get("coverage")
         cov_arr = np.asarray(cov, dtype=float) if cov is not None else None
+        if cov_arr is not None and cov_arr.shape != pos.shape:
+            raise ValueError("methylation coverage must have the same length as positions")
         col = item.get("color") or t.categorical[si % len(t.categorical)]
         lab = item.get("label")
 
         mask = (pos >= region.start) & (pos < region.end) & np.isfinite(beta)
         px = pos[mask] + 0.5
         py = np.clip(beta[mask], 0.0, 1.0)
-        pc = cov_arr[mask] if cov_arr is not None else None
+        pc = np.clip(np.nan_to_num(cov_arr[mask]), 0.0, None) if cov_arr is not None else None
         if px.size == 0:
             continue
 
@@ -909,6 +929,8 @@ def draw_cnv_track(
     if bin_positions is not None and bin_values is not None:
         bp = np.asarray(bin_positions, dtype=float)
         bv = np.asarray(bin_values, dtype=float)
+        if bp.shape != bv.shape:
+            raise ValueError("bin_positions and bin_values must have the same length")
         mask = (bp >= region.start) & (bp < region.end) & np.isfinite(bv)
         if mask.any():
             px, py = bp[mask] + 0.5, bv[mask]
@@ -981,8 +1003,9 @@ def draw_conservation_track(
         ax.step(edges, neg_step, where="post", color=c_neg, lw=0.95, zorder=3)
 
     ax.axhline(0.0, color=t.spine, lw=0.85, zorder=3)
-    lo = float(ymin) if ymin is not None else min(float(np.nanmin(vals)) if vals.size else -1.0, 0.0)
-    hi = float(ymax) if ymax is not None else max(float(np.nanmax(vals)) if vals.size else 1.0, 0.5)
+    finite = vals[np.isfinite(vals)]
+    lo = float(ymin) if ymin is not None else min(float(finite.min()) if finite.size else -1.0, 0.0)
+    hi = float(ymax) if ymax is not None else max(float(finite.max()) if finite.size else 1.0, 0.5)
     if hi <= lo:
         hi = lo + 1.0
     pad = (hi - lo) * 0.14
@@ -1176,7 +1199,8 @@ def draw_coverage_diff_track(
         ax.step(edges, neg_step, where="post", color=c_neg, lw=0.95, zorder=3)
 
     ax.axhline(0.0, color=t.spine, lw=0.85, zorder=3)
-    lim = float(ymax) if ymax is not None else max(float(np.nanmax(np.abs(vals))) if vals.size else 1.0, 1e-6)
+    finite = vals[np.isfinite(vals)]
+    lim = float(ymax) if ymax is not None else max(float(np.abs(finite).max()) if finite.size else 1.0, 1e-6)
     ax.set_xlim(region.start, region.end)
     ax.set_ylim(-lim * 1.24, lim * 1.24)
     ax.set_yticks([])

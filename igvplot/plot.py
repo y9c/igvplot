@@ -20,16 +20,11 @@ from .region import Region
 from .theme import (
     BASE_MOD_COLORS,
     CATEGORICAL,
-    COVERAGE,
-    COVERAGE_MISMATCH,
     DELETION,
     INSERTION,
     PAIR_ORIENTATION_COLORS,
     REF_BASE,
     SASHIMI,
-    SITE,
-    SITE_TEXT,
-    SPINE,
     STRAND_FORWARD,
     STRAND_REVERSE,
     STRAND_UNKNOWN,
@@ -83,7 +78,30 @@ def set_font_size(size) -> None:
     across all tracks. Call before ``render``/``savefig``.
     """
     global _FONT_SCALE
-    _FONT_SCALE = float(size) / _BASE_DESIGN_FONT
+    val = float(size)
+    if val <= 0 or not np.isfinite(val):
+        raise ValueError(f"font size must be a positive finite number, got {size!r}")
+    _FONT_SCALE = val / _BASE_DESIGN_FONT
+
+
+def _get_renderer(fig):
+    """Safely obtain a matplotlib renderer across Agg/PDF/SVG/GUI backends."""
+    canvas = getattr(fig, "canvas", None)
+    if canvas is None:
+        return None
+    getter = getattr(canvas, "get_renderer", None)
+    if callable(getter):
+        try:
+            return getter()
+        except Exception:
+            pass
+    fig_getter = getattr(fig, "_get_renderer", None)
+    if callable(fig_getter):
+        try:
+            return fig_getter()
+        except Exception:
+            pass
+    return None
 
 
 def _fs(size):
@@ -467,6 +485,32 @@ def _read_group_key(r: Read, group_by: str):
     )
 
 
+def _theme_strand_colors(strand_colors: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    if strand_colors is not None:
+        return strand_colors
+    t = get_theme()
+    return {
+        "forward": t.strand_forward,
+        "reverse": t.strand_reverse,
+        "unknown": t.strand_unknown,
+    }
+
+
+def _theme_categorical() -> List[str]:
+    return list(get_theme().categorical) + list(mcolors.TABLEAU_COLORS)
+
+
+def _theme_pair_orientation_colors() -> Dict[str, str]:
+    t = get_theme()
+    return {
+        "FF": t.primary,
+        "FR": t.accent,
+        "RF": t.amber,
+        "RR": t.plum,
+        "unpaired": t.neutral,
+    }
+
+
 def build_legend_items(
     color_by: str,
     reads: List[Read],
@@ -478,36 +522,40 @@ def build_legend_items(
     if color_by == "none":
         # fall back to grouping if colouring is off
         color_by = group_by
+    t = get_theme()
+    scols = _theme_strand_colors()
+    cat = _theme_categorical()
+    po_cols = _theme_pair_orientation_colors()
     items: List[Tuple[str, str]] = []
     add = items.append
 
     if color_by in ("strand", "firstOfPairStrand"):
-        add(("forward", STRAND_COLORS["forward"]))
-        add(("reverse", STRAND_COLORS["reverse"]))
+        add(("forward", scols["forward"]))
+        add(("reverse", scols["reverse"]))
     elif color_by == "pairOrientation":
         orders = ("FF", "FR", "RF", "RR")
         sampled = {_pair_orientation(r) for r in reads}
         for k in orders:
             if k in sampled:
-                add((k, _PAIR_ORIENTATION_COLORS[k]))
+                add((k, po_cols[k]))
     elif color_by == "readgroup":
         groups = sorted({r.read_group for r in reads if r.read_group is not None})
         for i, g in enumerate(groups):
-            add((g, COLOR_SCHEMES["readgroup"][i % len(COLOR_SCHEMES["readgroup"])]))
+            add((g, cat[i % len(cat)]))
     elif color_by == "proper":
-        add(("proper", COLOR_SCHEMES["proper"]["proper"]))
-        add(("improper", COLOR_SCHEMES["proper"]["improper"]))
-        add(("unpaired", COLOR_SCHEMES["proper"]["unpaired"]))
+        add(("proper", t.primary))
+        add(("improper", t.accent))
+        add(("unpaired", t.neutral))
     elif color_by == "mate":
-        add(("connected", COLOR_SCHEMES["mate"]["connected"]))
-        add(("unconnected", COLOR_SCHEMES["mate"]["unconnected"]))
+        add(("connected", t.primary))
+        add(("unconnected", t.neutral))
     elif color_by in ("insert", "tlen"):
-        add(("insert < 10th pct", "#2c6fbb"))
-        add(("insert > 90th pct", "#c0392b"))
+        add(("insert < 10th pct", t.primary))
+        add(("insert > 90th pct", t.accent))
     elif color_by == "unexpectedPair":
-        add(("insert too short", "#2c6fbb"))
-        add(("insert too long", "#c0392b"))
-        add(("improper pair", "#e67e22"))
+        add(("insert too short", t.primary))
+        add(("insert too long", t.accent))
+        add(("improper pair", t.amber))
     elif color_by == "basemod":
         seen = {}
         for pos, vals in (basemod_sites or {}).items():
@@ -523,10 +571,16 @@ def build_legend_items(
         if tag is not None:
             groups = sorted({str(r.tags[tag]) for r in reads if r.tags.get(tag) is not None})
             for i, g in enumerate(groups):
-                add((g, COLOR_SCHEMES["readgroup"][i % len(COLOR_SCHEMES["readgroup"])]))
+                add((g, cat[i % len(cat)]))
     return items
 
-def _read_colormap(color_by: str, colormap: str, reads: List[Read], basemod_sites=None):
+def _read_colormap(
+    color_by: str,
+    colormap: str,
+    reads: List[Read],
+    basemod_sites=None,
+    strand_colors: Optional[Dict[str, str]] = None,
+):
     """Return a ``color(read_index) -> hex`` callable for a colour mode.
 
     Supported ``color_by`` values: 'strand', 'firstOfPairStrand',
@@ -535,6 +589,10 @@ def _read_colormap(color_by: str, colormap: str, reads: List[Read], basemod_site
     auxiliary BAM tag, e.g. ``tag:CB`` for single-cell barcodes), 'none'.
     """
     cmap = mpl.colormaps[colormap]
+    t = get_theme()
+    scols = _theme_strand_colors(strand_colors)
+    cat = _theme_categorical()
+    po_cols = _theme_pair_orientation_colors()
 
     # IGV-style insert-size thresholds (blue = too short, red = too long).
     sizes = sorted(abs(r.insert_size) for r in reads if r.insert_size > 0)
@@ -548,14 +606,14 @@ def _read_colormap(color_by: str, colormap: str, reads: List[Read], basemod_site
 
     def color_by_strand(r):
         key = "forward" if not r.is_reverse else "reverse"
-        return STRAND_COLORS.get(key, STRAND_COLORS["unknown"])
+        return scols.get(key, scols["unknown"])
 
     def color_by_first_pair_strand(r):
         key = _first_pair_strand_key(r)
-        return STRAND_COLORS.get(key, STRAND_COLORS["unknown"])
+        return scols.get(key, scols["unknown"])
 
     def color_by_pair_orientation(r):
-        return _PAIR_ORIENTATION_COLORS[_pair_orientation(r)]
+        return po_cols[_pair_orientation(r)]
 
     def color_by_mapq(r):
         norm = mcolors.Normalize(vmin=0, vmax=60)
@@ -564,71 +622,73 @@ def _read_colormap(color_by: str, colormap: str, reads: List[Read], basemod_site
     def color_by_insert(r):
         if r.insert_size and max_tlen:
             if r.insert_size < min_tlen:
-                return "#2c6fbb"  # too short
+                return t.primary  # too short
             if r.insert_size > max_tlen:
-                return "#c0392b"  # too long
+                return t.accent  # too long
             return _rgb_hex(cmap(mcolors.Normalize(vmin=min_tlen, vmax=max_tlen)(r.insert_size)))
-        return STRAND_COLORS["unknown"]
+        return scols["unknown"]
 
     def color_by_unexpected(r):
         if not r.paired:
-            return STRAND_COLORS["unknown"]
+            return scols["unknown"]
         if r.insert_size and r.insert_size < min_tlen:
-            return "#2c6fbb"
+            return t.primary
         if r.insert_size and r.insert_size > max_tlen:
-            return "#c0392b"
+            return t.accent
         if not r.properly_paired:
-            return "#e67e22"
-        return STRAND_COLORS["unknown"]
+            return t.amber
+        return scols["unknown"]
 
     rg_groups = sorted({r.read_group for r in reads if r.read_group is not None})
     rg_lookup = {
-        g: COLOR_SCHEMES["readgroup"][i % len(COLOR_SCHEMES["readgroup"])]
+        g: cat[i % len(cat)]
         for i, g in enumerate(rg_groups)
     }
 
     def color_by_readgroup(r):
         if r.read_group is not None:
             return rg_lookup[r.read_group]
-        return STRAND_COLORS["unknown"]
+        return scols["unknown"]
 
     def make_tag_colorizer(key: str):
         """Categorical colouring by an auxiliary BAM tag (e.g. CB barcodes)."""
         groups = sorted({str(r.tags[key]) for r in reads if r.tags.get(key) is not None})
         lookup = {
-            g: COLOR_SCHEMES["readgroup"][i % len(COLOR_SCHEMES["readgroup"])]
+            g: cat[i % len(cat)]
             for i, g in enumerate(groups)
         }
 
         def color_by_tag(r):
             v = r.tags.get(key)
             if v is None:
-                return STRAND_COLORS["unknown"]
+                return scols["unknown"]
             return lookup[str(v)]
 
         return color_by_tag
 
     def color_by_proper(r):
         if not r.paired:
-            return COLOR_SCHEMES["proper"]["unpaired"]
-        return COLOR_SCHEMES["proper"]["proper" if r.properly_paired else "improper"]
+            return t.neutral
+        return t.primary if r.properly_paired else t.accent
 
     def color_by_mate(r):
         if r.paired and r.mate_start is not None and r.mate_chrom is not None:
-            return COLOR_SCHEMES["mate"]["connected"]
-        return COLOR_SCHEMES["mate"]["unconnected"]
+            return t.primary
+        return t.neutral
 
     def color_by_basemod(r):
         # Colour reads that span a modification site by that modification's
-        # colour (IGV "color by base mod"): reads overlapping a mod site are
-        # highlighted, unmodified-site reads stay grey.
+        # colour (IGV "color by base mod"): reads overlapping a mod site on an
+        # aligned exon (not skipped by a CIGAR 'N' intron) are highlighted.
         mods = basemod_sites or {}
         if r.aleft <= r.aright:
             for pos, vals in mods.items():
                 if r.aleft <= pos < r.aright:
+                    if any(js <= pos < je for js, je in r.junctions):
+                        continue
                     color = vals[2] if isinstance(vals, (tuple, list)) and len(vals) > 2 else base_mod_color(vals[1] if isinstance(vals, (tuple, list)) else str(vals))
                     return color
-        return STRAND_COLORS["unknown"]
+        return scols["unknown"]
 
     tag = _tag_name(color_by)
     if tag is not None:
@@ -647,7 +707,7 @@ def _read_colormap(color_by: str, colormap: str, reads: List[Read], basemod_site
         "proper": color_by_proper,
         "mate": color_by_mate,
         "basemod": color_by_basemod,
-        "none": lambda r: STRAND_COLORS["unknown"],
+        "none": lambda r: scols["unknown"],
     }
     if color_by not in dispatch:
         raise ValueError(
@@ -730,10 +790,12 @@ def draw_read_track(
 
     Returns the number of rows used.
     """
-    strand_colors = strand_colors or STRAND_COLORS
+    strand_colors = _theme_strand_colors(strand_colors)
     base_colors = base_colors or BASE_COLORS
     if color_fn is None:
-        color_fn = _read_colormap(color_by, colormap, reads, basemod_sites)
+        color_fn = _read_colormap(
+            color_by, colormap, reads, basemod_sites, strand_colors=strand_colors
+        )
 
     squished = display_mode == "squished"
     full = display_mode == "full"
@@ -750,28 +812,32 @@ def draw_read_track(
         mapping = _pack_pairs_into_rows(reads, region, group_keys, sort_keys)
     else:
         mapping = pack_reads_into_rows(reads, region, group_keys, sort_keys)
-    if full and not view_as_pairs:
-        # one read per row, ordered by group then sort key
-        labels = []
-        if group_keys is not None:
-            for g in group_keys:
-                if g not in labels:
-                    labels.append(g)
-            rank = {lab: i for i, lab in enumerate(labels)}
-        else:
-            rank = {i: 0 for i in range(len(reads))}
-        order = sorted(
-            range(len(reads)),
-            key=lambda i: (rank[group_keys[i]] if group_keys is not None else 0, sort_keys[i]),
-        )
-        mapping = {i: pos for pos, i in enumerate(order)}
-
     clipped = {}
     for idx, r in enumerate(reads):
         clipped[idx] = (
             max(region.start, r.aleft),
             min(region.end, r.aright),
         )
+
+    if full and not view_as_pairs:
+        # one overlapping read per row, ordered by group then sort key
+        valid_idxs = [i for i in range(len(reads)) if clipped[i][1] - clipped[i][0] >= 1]
+        labels = []
+        if group_keys is not None:
+            for i in valid_idxs:
+                g = group_keys[i]
+                if g not in labels:
+                    labels.append(g)
+            rank = {lab: idx_r for idx_r, lab in enumerate(labels)}
+        else:
+            rank = {}
+        order = sorted(
+            valid_idxs,
+            key=lambda i: (rank[group_keys[i]] if group_keys is not None else 0, sort_keys[i]),
+        )
+        mapping = {i: pos for pos, i in enumerate(order)}
+
+    highlight_set = set(highlight) if highlight else None
 
     # Resolve reference so mismatch_colors={"A>G": ...} works even if a path
     # string was passed directly.
@@ -873,7 +939,7 @@ def draw_read_track(
                     intron_colors.append(body_color)
 
             # Highlight outline for user-selected reads.
-            if highlight and r.name in highlight:
+            if highlight_set and r.name in highlight_set:
                 for bs, be in blocks:
                     highlight_patches.append(
                         mpatches.Rectangle((bs, row - row_half), be - bs, 2 * row_half)
@@ -1052,12 +1118,14 @@ def draw_read_track(
             row1, row2 = mapping[i1], mapping[i2]
             s1, e1 = clipped[i1]
             s2, e2 = clipped[i2]
-            if e1 < e2:
+            if (s1, e1) <= (s2, e2):
                 xl, yl, left_r, right_r = e1, row1, r1, r2
                 xr, yr = s2, row2
             else:
                 xl, yl, left_r, right_r = e2, row2, r2, r1
                 xr, yr = s1, row1
+            if xr < xl and yl == yr:
+                continue  # overlapping mates on the same row need no backward line
             mate_segs.append([(xl, yl), (xr, yr)])
             if not left_r.is_reverse:
                 left_fwd_x.append(xl)
@@ -1149,9 +1217,9 @@ def draw_coverage_track(
     ax,
     depths: np.ndarray,
     region: Region,
-    fill_color: str = COVERAGE,
+    fill_color: Optional[str] = None,
     mismatch_counts: Optional[np.ndarray] = None,
-    mismatch_color: str = COVERAGE_MISMATCH,
+    mismatch_color: Optional[str] = None,
     ylabel: str = "depth",
     ymax: Optional[float] = None,
 ) -> float:
@@ -1159,15 +1227,19 @@ def draw_coverage_track(
     tick bars for positions where reads mismatch the reference ('variant
     pile'). ``ymax`` fixes the top of the y-axis (None = autoscale to the max
     depth). Returns the max depth (for shared y-axis auto-scaling)."""
+    t = get_theme()
+    fill_color = fill_color or t.coverage
+    mismatch_color = mismatch_color or t.accent
     n = region.length
+    vals = np.nan_to_num(np.asarray(depths, dtype=float))
     x = np.arange(region.start, region.end, dtype=float) + 0.5
 
     # soft vertical gradient under the stepped depth profile
     if n:
-        _gradient_area(ax, x, depths.astype(float), fill_color, zorder=1)
+        _gradient_area(ax, x, vals, fill_color, zorder=1)
         edges = np.arange(region.start, region.end + 1, dtype=float)
-        ax.step(edges, np.append(depths, depths[-1]), where="post", color=fill_color, lw=1.0, zorder=2)
-    max_val = float(depths.max()) if n else 0.0
+        ax.step(edges, np.append(vals, vals[-1]), where="post", color=fill_color, lw=1.0, zorder=2)
+    max_val = float(vals.max()) if n else 0.0
     top = float(ymax) if ymax is not None else max(max_val, 1.0)
     ax.set_ylim(0, max(top, 1e-9))
 
@@ -1205,9 +1277,12 @@ def draw_sequence_track(
     base resolution).
     """
     base_colors = base_colors or BASE_COLORS
-    renderer = ax.figure.canvas.get_renderer()
+    renderer = _get_renderer(ax.figure)
     try:
-        ax_width_px = ax.get_window_extent(renderer).width
+        if renderer is not None:
+            ax_width_px = ax.get_window_extent(renderer).width
+        else:
+            ax_width_px = ax.get_position().width * ax.figure.get_figwidth() * ax.figure.dpi
     except Exception:
         ax_width_px = float("inf")
     legible = len(seq) * min_px_per_char <= ax_width_px
@@ -1245,7 +1320,7 @@ def draw_sashimi_track(
     ax,
     counts: Dict[Tuple[int, int], int],
     region: Region,
-    arc_color: str = SASHIMI,
+    arc_color: Optional[str] = None,
     min_counts: int = 1,
     max_height: float = 1.0,
     label_fontsize: float = 9.5,
@@ -1264,6 +1339,7 @@ def draw_sashimi_track(
 
     Returns the maximum arc height used.
     """
+    arc_color = arc_color or get_theme().accent
     items = []
     for (s, e), cnt in sorted(counts.items(), key=lambda kv: (kv[0][0], kv[0][1])):
         if cnt < min_counts:
@@ -1276,7 +1352,7 @@ def draw_sashimi_track(
         ax.axis("off")
         return 0.0
 
-    max_count = max(cnt for _, _, cnt in items)
+    max_count = max(max(cnt for _, _, cnt in items), 1)
     largest_span = max(e - s for s, e, _ in items)
     lw_min, lw_max = thickness
 
@@ -1358,21 +1434,23 @@ def draw_sashimi_overlay_track(
         ax.axis("off")
         return 0.0
     n = len(sample_data)
-    band = 1.0 / max(n, 1)
+    band = max_height / max(n, 1)
     max_count = max(
-        (c for _c, _l, counts in sample_data for c in counts.values()), default=1
+        max((c for _c, _l, counts in sample_data for c in counts.values()), default=1),
+        1,
     )
     lw_min, lw_max = thickness
     for si, (color, label, counts) in enumerate(sample_data):
         base = (n - 1 - si) * band  # first sample on top
         hb = band * 0.92
+        hb_ctrl = hb / 0.75
         for (s, e), cnt in sorted(counts.items(), key=lambda kv: (kv[0][0], kv[0][1])):
             s = max(s, region.start)
             e = min(e, region.end)
             if e - s < 1:
                 continue
             lw = lw_min + (lw_max - lw_min) * (cnt / max_count)
-            verts = [(s, base), (s, base + hb), (e, base + hb), (e, base)]
+            verts = [(s, base), (s, base + hb_ctrl), (e, base + hb_ctrl), (e, base)]
             codes = [
                 mpl.path.Path.MOVETO,
                 mpl.path.Path.CURVE4,
@@ -1484,7 +1562,7 @@ def draw_base_mod_track(
     if not mods:
         ax.axis("off")
         return
-    ax.axhline(0.0, color=SPINE, lw=0.7, zorder=1)
+    ax.axhline(0.0, color=get_theme().spine, lw=0.7, zorder=1)
     for pos, vals in sorted(mods.items()):
         if not region.overlaps(pos, pos + 1):
             continue
@@ -1516,8 +1594,8 @@ def draw_sites(
     axes,
     region,
     sites: Dict[int, str],
-    color: str = SITE,
-    label_color: str = SITE_TEXT,
+    color: Optional[str] = None,
+    label_color: Optional[str] = None,
     label_fontsize: float = 9.5,
     site_colors: Optional[Dict[int, str]] = None,
 ) -> None:
@@ -1526,22 +1604,33 @@ def draw_sites(
     annotation layout). ``sites`` maps 0-based position -> label."""
     if not sites:
         return
+    t = get_theme()
+    color = color or t.neutral
+    label_color = label_color or t.text_soft
     items = sorted(sites.items())
     ax = axes[0]
-    renderer = ax.figure.canvas.get_renderer()
+    renderer = _get_renderer(ax.figure)
     x0, x1 = ax.get_xlim()
-    ax_bbox = ax.get_window_extent(renderer)
-    axwidth_pts = max(float(ax_bbox.width), 1.0)
-    axheight_pts = max(float(ax_bbox.height), 1.0)
+    if renderer is not None:
+        ax_bbox = ax.get_window_extent(renderer)
+        axwidth_pts = max(float(ax_bbox.width), 1.0)
+        axheight_pts = max(float(ax_bbox.height), 1.0)
+    else:
+        pos_box = ax.get_position()
+        axwidth_pts = max(float(pos_box.width * ax.figure.get_figwidth() * 72.0), 1.0)
+        axheight_pts = max(float(pos_box.height * ax.figure.get_figheight() * 72.0), 1.0)
 
     # measured width in data units + a padded margin so close sites do not
     # get packed onto the same label row
     pad_pts = label_fontsize * 0.6
 
     def label_width_data(label: str) -> float:
-        t = ax.text(0, 0, label, fontsize=_fs(label_fontsize))
-        w_pts = t.get_window_extent(renderer=renderer).width + pad_pts
-        t.remove()
+        if renderer is not None:
+            t = ax.text(0, 0, label, fontsize=_fs(label_fontsize))
+            w_pts = t.get_window_extent(renderer=renderer).width + pad_pts
+            t.remove()
+        else:
+            w_pts = len(str(label)) * _fs(label_fontsize) * 0.62 + pad_pts
         return w_pts * (x1 - x0) / axwidth_pts
 
     # Position labels in axes-fraction y above the top track so inverted axes
