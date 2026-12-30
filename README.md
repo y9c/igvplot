@@ -42,7 +42,7 @@
 - **Full IGV read detail** — per-base mismatches (including substitution-specific `mismatch_colors` like `A>G` / `T>C`), insertions (`+`), deletions (`−`), spliced exon blocks (CIGAR `N`), soft clips, mate linking, `view_as_pairs`, and strict row-isolated `group_by` clustering with group dividers.
 - **Epitranscriptomics ready** — GLORI / bisulfite per-base conversion ratio (`add_conversion_fraction`), strand-aware modification markers (`add_base_mods`), stoichiometry bars (`add_mod_fraction`), VAF (`add_variant_fraction`), and IUPAC motif scans (`DRACH`).
 - **Multi-sample & 3D genome** — overlaid coverage, strand-specific sense/antisense coverage, comparison sashimi (`add_sashimi_overlay`), STAR `SJ.out.tab` & BEDPE arcs, Hi-C heatmaps, and TAD boundaries.
-- **Fast & scriptable** — batch `PatchCollection` / `LineCollection` rendering, 4 kb chunked FASTA caching, fragment-aware random downsampling, fluent Python builder (`IGV`), and a full CLI.
+- **Fast & scriptable** — O(window) CIGAR-stepping read extraction (fast on PacBio/ONT long reads), native CRAM & `.gz` support, automatic `chr1` ↔ `1` contig resolution, zero-dependency GFF3/GTF parsing, batch `PatchCollection` / `LineCollection` rendering, 4 kb chunked FASTA caching, fluent Python builder (`IGV`), and a full CLI.
 
 ---
 
@@ -55,9 +55,10 @@ pip install igvplot
 Optional extras:
 
 ```bash
-pip install "igvplot[gff]"      # GFF / GTF feature annotations (bcbio-gff)
-pip install "igvplot[bigwig]"   # BigWig coverage via pyBigWig
+pip install "igvplot[bigwig]"   # BigWig coverage via pyBigWig (fallback: UCSC bigWigToBedGraph)
 ```
+
+GFF3 / GTF / GenBank annotations (plain or `.gz`) work out of the box with no extra dependencies.
 
 From source (editable + dev tools):
 

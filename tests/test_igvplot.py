@@ -1133,3 +1133,124 @@ def test_cli_tag_color_by_and_missing_region(tmp_path):
         ]
     )
     assert rc_tag == 0 and out.exists() and out.stat().st_size > 0
+
+
+# --------------------------------------------------------------------------- #
+# Deep engine, GFF3/GTF, contig resolution, BigWig slicing, and CLI gzip tests
+# --------------------------------------------------------------------------- #
+def test_resolve_contig_chr_ensembl_fallback():
+    from igvplot.reads import _resolve_contig
+
+    assert _resolve_contig("chr1", ["1", "2", "MT"]) == "1"
+    assert _resolve_contig("1", ["chr1", "chr2", "chrM"]) == "chr1"
+    assert _resolve_contig("chrM", ["1", "MT"]) == "MT"
+    assert _resolve_contig("MT", ["chr1", "chrM"]) == "chrM"
+    assert _resolve_contig("chrTest", ["chrTest"]) == "chrTest"
+
+
+def test_builtin_gff3_and_gtf_gzip_multi_contig(tmp_path):
+    import gzip
+
+    gff_gz = tmp_path / "genes.gff3.gz"
+    with gzip.open(gff_gz, "wt", encoding="utf-8") as fh:
+        fh.write(
+            "##gff-version 3\n"
+            "chr1\tref\tgene\t100\t500\t.\t+\t.\tID=g1;Name=ACTB\n"
+            "chr1\tref\texon\t100\t200\t.\t+\t.\tID=e1;Name=ACTB_ex1\n"
+            "chr2\tref\tgene\t100\t500\t.\t-\t.\tID=g2;Name=TP53\n"
+        )
+    rec = load_features(str(gff_gz), region=Region("1", 50, 600))  # chr1 <-> 1 fallback
+    labels = {f.label for f in rec.features}
+    assert labels == {"ACTB", "ACTB_ex1"}
+    assert all(getattr(f, "feature_type", None) in ("gene", "exon") for f in rec.features)
+
+    gtf = tmp_path / "genes.gtf"
+    gtf.write_text(
+        'chrTest\tref\tCDS\t7001\t7100\t.\t+\t0\tgene_id "G1"; gene_name "MYC";\n'
+    )
+    rec_gtf = load_features(str(gtf), region=Region("chrTest", 6950, 7150))
+    assert len(rec_gtf.features) == 1
+    assert rec_gtf.features[0].label == "MYC"
+    assert rec_gtf.features[0].feature_type == "CDS"
+
+
+def test_sort_by_base_clusters_multiallelic_and_deletions():
+    from igvplot.plot import _read_sort_value
+
+    r_ref = _mk_read(name="ref", aleft=6990, aright=7020)
+    r_del = _mk_read(name="del", aleft=6990, aright=7020, deletions=[(7000, 7003)])
+    r_alt_t = _mk_read(name="altT", aleft=6990, aright=7020, mismatches={7000: "T"})
+    r_alt_a = _mk_read(name="altA", aleft=6990, aright=7020, mismatches={7000: "A"})
+
+    ordered = sorted(
+        [r_ref, r_del, r_alt_t, r_alt_a],
+        key=lambda r: _read_sort_value(r, "base", base_pos=7000),
+    )
+    assert [r.name for r in ordered] == ["altA", "altT", "del", "ref"]
+
+
+def test_bigwig_ucsc_fallback_passes_region_flags(monkeypatch, tmp_path):
+    from igvplot import bigwig
+
+    captured = {}
+
+    def fake_run(cmd, capture_output=True, text=True, check=False):
+        captured["cmd"] = cmd
+        out_path = cmd[-1]
+        with open(out_path, "w") as fh:
+            fh.write("chrTest\t100\t105\t4.0\n")
+
+        class _Proc:
+            returncode = 0
+            stderr = ""
+
+        return _Proc()
+
+    monkeypatch.setattr(bigwig.shutil, "which", lambda name: "/usr/bin/bigWigToBedGraph")
+    monkeypatch.setattr(bigwig.subprocess, "run", fake_run)
+
+    depths = bigwig._read_bigwig_with_ucsc_tools("dummy.bw", Region("chrTest", 100, 110))
+    assert "-chrom=chrTest" in captured["cmd"]
+    assert "-start=100" in captured["cmd"]
+    assert "-end=110" in captured["cmd"]
+    assert (depths[:5] == 4.0).all() and (depths[5:] == 0.0).all()
+
+
+def test_cli_vcf_batch_and_gzip_inputs(tmp_path):
+    import gzip
+    from igvplot import cli
+
+    vcf_gz = tmp_path / "vars.vcf.gz"
+    with gzip.open(vcf_gz, "wt", encoding="utf-8") as fh:
+        fh.write("##fileformat=VCFv4.2\nchrTest\t7001\t.\tC\tA\t99\tPASS\t.\n")
+
+    sites_gz = tmp_path / "sites.bed.gz"
+    with gzip.open(sites_gz, "wt", encoding="utf-8") as fh:
+        fh.write("chrTest\t7010\t7011\tm6A\n")
+
+    prefix = tmp_path / "varplot"
+    rc = cli.main(
+        [
+            _data("sample.bam"),
+            "--vcf",
+            str(vcf_gz),
+            "--sites",
+            str(sites_gz),
+            "-r",
+            _data("genome.fa"),
+            "--window",
+            "40",
+            "--prefix",
+            str(prefix),
+            "--sort-by-variant",
+            "--vaf",
+            "--dpi",
+            "60",
+            "--figsize",
+            "8",
+            "4",
+        ]
+    )
+    assert rc == 0
+    out_img = tmp_path / "varplot_chrTest_7001.png"
+    assert out_img.exists() and out_img.stat().st_size > 0

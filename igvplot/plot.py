@@ -410,10 +410,15 @@ def _read_sort_value(r: Read, sort_by: str, base_pos: Optional[int] = None):
     if sort_by == "name":
         return (r.name or "", r.aleft)
     if sort_by == "base":
-        # sort reads by whether they carry the (variant) base at base_pos:
-        # alt/mismatch reads first, then the rest.
-        carry = 0 if (base_pos is not None and base_pos in r.mismatches) else 1
-        return (carry, r.aleft)
+        # IGV-style sort by base at base_pos: cluster alt alleles by base
+        # (A/C/G/T), then deletions spanning base_pos, then reference matches.
+        if base_pos is not None:
+            if base_pos in r.mismatches:
+                return (0, r.mismatches[base_pos], r.aleft)
+            for ds, de in r.deletions:
+                if ds <= base_pos < de:
+                    return (1, "-", r.aleft)
+        return (2, "", r.aleft)
     raise ValueError(
         f"Unknown sort_by={sort_by!r}; choose from start, strand, mapq, insert, mate_start, name, base"
     )
@@ -1283,10 +1288,14 @@ def draw_sashimi_track(
         # line thickness proportional to read support
         lw = lw_min + (lw_max - lw_min) * (cnt / max_count)
 
+        # A cubic Bezier with endpoints at y=0 and symmetric control points at
+        # y=h_ctrl peaks at exactly 0.75 * h_ctrl; scale control height so the
+        # drawn arc apex matches ``h`` cleanly without wasted headroom.
+        h_ctrl = h / 0.75
         verts = [
             (s, 0.0),
-            (s, h),
-            (e, h),
+            (s, h_ctrl),
+            (e, h_ctrl),
             (e, 0.0),
         ]
         codes = [
@@ -1308,10 +1317,10 @@ def draw_sashimi_track(
 
         ax.text(
             (s + e) / 2.0,
-            h * 0.9,
+            h + max_height * 0.05,
             str(cnt),
             ha="center",
-            va="center",
+            va="bottom",
             fontsize=_fs(label_fontsize),
             color=arc_color,
             weight="bold",
@@ -1319,7 +1328,7 @@ def draw_sashimi_track(
             zorder=3,
         )
 
-    ax.set_ylim(-0.03, max_height * 1.12)
+    ax.set_ylim(-0.04, max_height * 1.24)
     ax.set_yticks([])
     _tlabel(ax, "junction")
     return max_height
@@ -1422,7 +1431,8 @@ def draw_interaction_arc(
     if e - s < 1:
         return
     h = max_height * strength
-    verts = [(s, 0.0), (s, h), (e, h), (e, 0.0)]
+    h_ctrl = h / 0.75
+    verts = [(s, 0.0), (s, h_ctrl), (e, h_ctrl), (e, 0.0)]
     codes = [
         mpl.path.Path.MOVETO,
         mpl.path.Path.CURVE4,
@@ -1442,13 +1452,14 @@ def draw_interaction_arc(
     if strength > 1.5:
         ax.text(
             (s + e) / 2.0,
-            h * 0.9,
+            h + max_height * 0.04,
             f"{strength:.0f}",
             ha="center",
-            va="center",
+            va="bottom",
             fontsize=_fs(label_fontsize - 2),
             color=color,
             weight="bold",
+            path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground="white")],
             zorder=3,
         )
 
@@ -1505,6 +1516,7 @@ def draw_sites(
     color: str = SITE,
     label_color: str = SITE_TEXT,
     label_fontsize: float = 9.5,
+    site_colors: Optional[Dict[int, str]] = None,
 ) -> None:
     """Draw vertical site markers across all stacked axes, with level-stacking
     of their labels so close sites do not overlap (mirrors dna_features_viewer's
@@ -1542,6 +1554,8 @@ def draw_sites(
         cx = pos + 0.5
         if not (region.start <= pos < region.end):
             continue
+        scolor = (site_colors or {}).get(pos, color)
+        lcolor = (site_colors or {}).get(pos, label_color)
         half = label_width_data(label) / 2
         left = cx - half
         # pick the first row that is clear of the label to its left
@@ -1558,13 +1572,13 @@ def draw_sites(
 
         y = base_y_ax + level * line_step_ax
         for a in axes:
-            a.axvline(cx, color=color, ls=(0, (2, 2)), lw=0.9, zorder=0, alpha=0.55)
+            a.axvline(cx, color=scolor, ls=(0, (2, 2)), lw=0.9, zorder=0, alpha=0.55)
         ax.plot(
             cx,
             y,
             marker="o",
             ms=3.0,
-            color=color,
+            color=scolor,
             transform=trans,
             clip_on=False,
             zorder=8,
@@ -1577,7 +1591,7 @@ def draw_sites(
             ha="center",
             va="bottom",
             fontsize=_fs(label_fontsize),
-            color=label_color,
+            color=lcolor,
             transform=trans,
             clip_on=False,
             path_effects=[mpatheffects.withStroke(linewidth=2.2, foreground="white")],

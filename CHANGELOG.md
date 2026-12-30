@@ -4,6 +4,41 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-30
+
+### Added
+- Zero-dependency built-in GFF3 / GTF parser (plain or `.gz`) with multi-contig
+  selection and `chr1` ↔ `1` contig resolution in `igvplot/features.py` (GenBank
+  `.gb.gz` and multi-record GenBank files are also supported).
+- True CRAM support (`mode="rc"` with automatic `reference_filename` forwarding)
+  and automatic `chr1` ↔ `1` / `chrM` ↔ `MT` contig fallback across BAM/CRAM,
+  FASTA, GFF/GenBank, and BigWig.
+- Per-site colour support in `draw_sites` so `add_variants(..., color=...)`
+  renders variant markers in their designated accent colour.
+
+### Changed
+- Replaced `seg.get_aligned_pairs(matches_only=False)` in `igvplot/reads.py`
+  with direct O(window) CIGAR-stepping extraction (dramatically faster on long
+  PacBio/ONT reads and yields contiguous deletion spans directly).
+- Upgraded `sort_by="base"` to IGV-style multiallelic clustering (alt alleles
+  grouped by base, then spanning deletions, then reference matches).
+- Corrected cubic Bezier control-point height (`h / 0.75`) in `draw_sashimi_track`
+  and `draw_interaction_arc` so arc apexes sit cleanly beneath count labels.
+- Unified `.gz` input support across all CLI file parsers (`--vcf`, `--bed`,
+  `--sites`, `--basemod`, `--highlight-regions`) and preserved `--sites` during
+  `--vcf` batch runs.
+
+### Fixed
+- `bigWigToBedGraph` fallback now passes `-chrom`, `-start`, and `-end` so
+  large whole-genome BigWig files are sliced to the target window instead of
+  decompressed in full.
+- Closed GenBank file handles via context manager in `features.py` (zero
+  `ResourceWarning`).
+- Guarded `GenomeView.render()` against empty zero-length regions.
+- Suppressed inline group pills during `show_all_bases=True` base-resolution
+  zoom so leading base letters are never obscured.
+- Updated CI Python test matrix to `3.10`, `3.11`, and `3.12`.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added
@@ -125,5 +160,6 @@ First public release.
   and the `--insert-length` / `--read-length` CLI modes); the insert-size statistic
   remains available via `igvplot.summary`.
 
+[0.1.1]: https://github.com/y9c/igvplot/releases/tag/v0.1.1
 [0.1.0]: https://github.com/y9c/igvplot/releases/tag/v0.1.0
 [0.0.1]: https://github.com/y9c/igvplot/releases/tag/v0.0.1

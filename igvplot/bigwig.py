@@ -24,6 +24,7 @@ from os import fspath
 
 import numpy as np
 
+from .reads import _resolve_contig
 from .region import Region
 
 __all__ = ["BigWigUnavailableError", "read_bigwig_coverage", "coverage_from_bedgraph"]
@@ -76,9 +77,9 @@ def _read_bigwig_with_pybigwig(path: str, region: Region) -> np.ndarray:
     n = region.length
     bw = pyBigWig.open(fspath(path))
     try:
-        chrom = region.chrom
+        chrom = _resolve_contig(region.chrom, bw.chroms().keys())
         if chrom not in bw.chroms():
-            raise KeyError(chrom)
+            raise KeyError(region.chrom)
         vals = bw.values(chrom, region.start, region.end, numpy=True)
     finally:
         bw.close()
@@ -104,7 +105,17 @@ def _read_bigwig_with_ucsc_tools(path: str, region: Region) -> np.ndarray:
         out_path = tmp.name
     try:
         proc = subprocess.run(
-            [exe, path, out_path], capture_output=True, text=True, check=False
+            [
+                exe,
+                f"-chrom={region.chrom}",
+                f"-start={region.start}",
+                f"-end={region.end}",
+                path,
+                out_path,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
         )
         if proc.returncode != 0:
             raise BigWigUnavailableError(

@@ -5,16 +5,17 @@ import argparse
 import sys
 
 from . import __version__
+from .parsers import _open_text
 from .region import Region
 
 
 def _parse_sites(bed_path: str) -> dict:
-    """Parse a BED3/4 file: 0-based start, optional name -> {pos: label}."""
+    """Parse a BED3/4 file (plain or ``.gz``): 0-based start, optional name -> {pos: label}."""
     sites = {}
-    with open(bed_path) as fh:
+    with _open_text(bed_path) as fh:
         for line in fh:
             line = line.strip()
-            if not line or line.startswith("#"):
+            if not line or line.startswith("#") or line.startswith(("track", "browser")):
                 continue
             parts = line.split("\t")
             try:
@@ -27,9 +28,9 @@ def _parse_sites(bed_path: str) -> dict:
 
 
 def _parse_highlight(bed_path: str) -> list:
-    """Parse a BED3+ file of regions -> list of (start, end) 0-based intervals."""
+    """Parse a BED3+ file (plain or ``.gz``) of regions -> list of (start, end) 0-based intervals."""
     regions = []
-    with open(bed_path) as fh:
+    with _open_text(bed_path) as fh:
         for line in fh:
             line = line.strip()
             if not line or line.startswith("#") or line.startswith(("track", "browser")):
@@ -43,10 +44,10 @@ def _parse_highlight(bed_path: str) -> list:
 
 
 def _parse_variants(vcf_path: str = None, bed_path: str = None) -> list:
-    """Parse a VCF or BED of variant sites -> list of (chrom, pos_1based, ref, alt)."""
+    """Parse a VCF or BED (plain or ``.gz``) of variant sites -> list of (chrom, pos_1based, ref, alt)."""
     variants = []
     if vcf_path:
-        with open(vcf_path) as fh:
+        with _open_text(vcf_path) as fh:
             for line in fh:
                 line = line.strip()
                 if not line or line.startswith("#"):
@@ -59,7 +60,7 @@ def _parse_variants(vcf_path: str = None, bed_path: str = None) -> list:
                 except (ValueError, IndexError):
                     continue
     elif bed_path:
-        with open(bed_path) as fh:
+        with _open_text(bed_path) as fh:
             for line in fh:
                 line = line.strip()
                 if not line or line.startswith("#") or line.startswith(("track", "browser")):
@@ -78,10 +79,10 @@ def _parse_variants(vcf_path: str = None, bed_path: str = None) -> list:
 
 
 def _parse_basemod(bed_path: str) -> dict:
-    """Parse a BED file of base-modification sites -> {pos: (strand, label)}.
-    Columns: chrom, start, end, [label], [, strand ('+'/'-')]."""
+    """Parse a BED file (plain or ``.gz``) of base-modification sites -> {pos: (strand, label)}.
+    Columns: chrom, start, end, [label], [score], [strand ('+'/'-')]."""
     mods = {}
-    with open(bed_path) as fh:
+    with _open_text(bed_path) as fh:
         for line in fh:
             line = line.strip()
             if not line or line.startswith("#") or line.startswith(("track", "browser")):
@@ -95,6 +96,8 @@ def _parse_basemod(bed_path: str) -> dict:
             strand = 1
             if len(parts) > 5 and parts[5] in ("+", "-"):
                 strand = 1 if parts[5] == "+" else -1
+            elif len(parts) > 4 and parts[4] in ("+", "-"):
+                strand = 1 if parts[4] == "+" else -1
             mods[start] = (strand, label)
     return mods
 
@@ -279,13 +282,15 @@ def main(argv=None) -> int:
                 )
                 title += f"  VAF={vaf:.2f} ({altc}/{depth})"
             out = f"{args.prefix}_{chrom}_{pos}.{out_fmt}"
+            merged_sites = dict(sites_from_args(args) or {})
+            merged_sites[pos - 1] = site_label
             plot_view(
                 **_common_kwargs(
                     args,
                     region,
                     out,
                     title=title,
-                    sites={pos - 1: site_label},
+                    sites=merged_sites,
                     sort_base_pos=(pos - 1) if args.sort_by_variant else None,
                     sort_by="base" if args.sort_by_variant else None,
                 )

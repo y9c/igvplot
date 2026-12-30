@@ -181,6 +181,7 @@ class GenomeView:
         self.dpi = dpi
         self.tracks: List[Track] = []
         self.sites: Dict[int, str] = {}
+        self._site_colors: Dict[int, str] = {}
         self._reference = Reference(reference) if reference is not None else None
         self._legend_items: List[Tuple[str, str]] = []
         self._continuous_legend: Optional[Tuple[str, str, float, float]] = None
@@ -928,11 +929,14 @@ class GenomeView:
         """Mark variants from a VCF/BED file as ``REF>ALT`` across every track.
 
         Parses the file and registers the sites (like :meth:`add_sites`), so the
-        variant positions and labels appear as markers across all stacked tracks.
+        variant positions and labels appear as markers across all stacked tracks
+        in ``color``.
         """
         region = self.region
         sites = _parse_variants(source, region.chrom)
         self.sites.update(sites)
+        for pos in sites:
+            self._site_colors[pos] = color
         return self
 
     def add_arc(
@@ -1431,6 +1435,8 @@ class GenomeView:
     def render(self, fig: Optional[Figure] = None) -> Figure:
         if not self.tracks:
             raise ValueError("GenomeView has no tracks to render")
+        if self.region.length <= 0:
+            raise ValueError(f"Cannot render an empty region: {self.region!r}")
 
         apply_theme()
         region = self.region
@@ -1470,7 +1476,7 @@ class GenomeView:
 
         # Site markers across all tracks.
         if self.sites:
-            draw_sites(axes, region, self.sites)
+            draw_sites(axes, region, self.sites, site_colors=self._site_colors)
 
         # Background highlight regions across all tracks.
         if self._highlight_regions:

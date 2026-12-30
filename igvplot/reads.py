@@ -35,6 +35,48 @@ __all__ = [
 _VALID_BASES = frozenset("ACGTN")
 
 
+def _resolve_contig(chrom: str, available: Iterable[str]) -> str:
+    """Resolve ``chrom`` against an index's contig names with chr/Ensembl fallback.
+
+    Handles common naming mismatches such as ``chr1`` <-> ``1`` and
+    ``chrM`` <-> ``MT`` without failing when the exact name is absent.
+    """
+    avail_set = set(available)
+    if chrom in avail_set:
+        return chrom
+    candidates = []
+    if chrom.startswith("chr"):
+        stripped = chrom[3:]
+        candidates.append(stripped)
+        if stripped == "M":
+            candidates.append("MT")
+    else:
+        candidates.append(f"chr{chrom}")
+        if chrom == "MT":
+            candidates.append("chrM")
+    for cand in candidates:
+        if cand in avail_set:
+            return cand
+    return chrom
+
+
+def _open_alignment(
+    bam_path, reference: Optional[Union[str, "Reference"]] = None
+) -> pysam.AlignmentFile:
+    """Open a BAM or CRAM file, passing ``reference_filename`` automatically for CRAM."""
+    path = fspath(bam_path)
+    is_cram = str(path).lower().endswith(".cram")
+    mode = "rc" if is_cram else "rb"
+    kwargs = {}
+    if is_cram and reference is not None:
+        if isinstance(reference, Reference):
+            if reference.fasta_path is not None:
+                kwargs["reference_filename"] = reference.fasta_path
+        else:
+            kwargs["reference_filename"] = fspath(reference)
+    return pysam.AlignmentFile(path, mode, **kwargs)
+
+
 @dataclass
 class Read:
     """An aligned read with per-base events relative to the reference.
@@ -106,10 +148,21 @@ class Reference:
 
     def __init__(self, fasta_path: Optional[str] = None, fasta_obj: Optional[pysam.FastaFile] = None):
         self._fasta = fasta_obj
+        self.fasta_path: Optional[str] = fspath(fasta_path) if fasta_path is not None else None
         if fasta_path is not None:
-            self._fasta = pysam.FastaFile(fspath(fasta_path))
+            self._fasta = pysam.FastaFile(self.fasta_path)
         self._cache: Dict[Tuple[str, int, int], str] = {}
         self._chunk_cache: Dict[Tuple[str, int], str] = {}
+        self._contig_map: Dict[str, str] = {}
+
+    def _match_chrom(self, chrom: str) -> str:
+        if self._fasta is None:
+            return chrom
+        mapped = self._contig_map.get(chrom)
+        if mapped is None:
+            mapped = _resolve_contig(chrom, self._fasta.references)
+            self._contig_map[chrom] = mapped
+        return mapped
 
     def close(self) -> None:
         if self._fasta is not None:
@@ -120,6 +173,7 @@ class Reference:
         self._fasta = None
         self._cache.clear()
         self._chunk_cache.clear()
+        self._contig_map.clear()
 
     def __enter__(self):
         return self
@@ -136,11 +190,12 @@ class Reference:
             return ""
         start = max(0, int(start))
         end = max(start, int(end))
-        key = (chrom, start, end)
+        rchrom = self._match_chrom(chrom)
+        key = (rchrom, start, end)
         seq = self._cache.get(key)
         if seq is None:
             try:
-                seq = self._fasta.fetch(chrom, start, end).upper()
+                seq = self._fasta.fetch(rchrom, start, end).upper()
             except (KeyError, ValueError):
                 seq = ""
             self._cache[key] = seq
@@ -150,14 +205,15 @@ class Reference:
         """Reference base at 0-based ``pos`` (uppercase), or None if unknown."""
         if self._fasta is None or pos < 0:
             return None
+        rchrom = self._match_chrom(chrom)
         chunk_idx = pos // self._CHUNK_SIZE
-        ckey = (chrom, chunk_idx)
+        ckey = (rchrom, chunk_idx)
         seq = self._chunk_cache.get(ckey)
         if seq is None:
             cstart = chunk_idx * self._CHUNK_SIZE
             cend = cstart + self._CHUNK_SIZE
             try:
-                seq = self._fasta.fetch(chrom, cstart, cend).upper()
+                seq = self._fasta.fetch(rchrom, cstart, cend).upper()
             except (KeyError, ValueError):
                 seq = ""
             self._chunk_cache[ckey] = seq
@@ -209,8 +265,9 @@ def compute_insert_sizes(
     """
     region = Region.from_any(region)
     sizes: List[int] = []
-    with pysam.AlignmentFile(fspath(bam_path), "rb") as bam:
-        for seg in bam.fetch(region.chrom, region.start, region.end):
+    with _open_alignment(bam_path) as bam:
+        chrom = _resolve_contig(region.chrom, bam.references)
+        for seg in bam.fetch(chrom, region.start, region.end):
             if not seg.is_paired or seg.is_unmapped or seg.is_supplementary or seg.is_secondary:
                 continue
             if not keep_duplicates and seg.is_duplicate:
@@ -279,9 +336,6 @@ def _events_for_segment(
 
     aleft = seg.reference_start
     aright = seg.reference_end if seg.reference_end is not None else aleft
-
-    a_start = seg.query_alignment_start if seg.query_alignment_start is not None else 0
-    a_end = seg.query_alignment_end if seg.query_alignment_end is not None else 0
     qseq = seg.query_sequence or ""
 
     read = Read(
@@ -322,83 +376,80 @@ def _events_for_segment(
         else 0
     )
 
-    # ---- RNA-seq splice junctions (CIGAR 'N' skipped reference) ---------
-    if seg.cigartuples is not None:
-        ref_cursor = aleft
-        for op, length in seg.cigartuples:
-            if op == 0 or op == 7 or op == 8:  # M / = / X
-                ref_cursor += length
-            elif op == 2:  # D
-                ref_cursor += length
-            elif op == 3:  # N (intron / skipped region)
-                read.junctions.append((ref_cursor, ref_cursor + length))
-                ref_cursor += length
-            elif op == 1:  # I
-                pass
-            elif op in (4, 5, 6):  # S / H / P -- no reference consumption
-                pass
-
+    # ---- Fast CIGAR-stepping event extraction ---------------------------
+    # Stepping CIGAR operations directly is O(window_overlap) instead of
+    # O(read_length), avoiding giant aligned-pair lists on long reads (PacBio/
+    # ONT) and producing contiguous deletion spans without per-base merging.
     mismatches: Dict[int, str] = {}
     insertions: Dict[int, str] = {}
     deletions: List[Tuple[int, int]] = []
-    prev_rpos: Optional[int] = None
+    qseq_upper = qseq.upper()
+    qlen = len(qseq_upper)
+    has_ref = reference is not None and reference.available
+    r_start = region.start
+    r_end = region.end
 
-    for qpos, rpos in seg.get_aligned_pairs(matches_only=False):
-        in_query = qpos is not None and a_start <= qpos < a_end
-
-        if rpos is None:
-            # Insertion (query bases with no reference position).
-            if (
-                in_query
-                and prev_rpos is not None
-                and region.overlaps(prev_rpos, prev_rpos + 1)
-            ):
-                base = qseq[qpos].upper() if qpos < len(qseq) else ""
-                insertions[prev_rpos] = insertions.get(prev_rpos, "") + base
-            continue
-
-        if not region.overlaps(rpos, rpos + 1):
-            prev_rpos = rpos
-            continue
-
-        if not in_query or qpos >= len(qseq):
-            # A reference position with no query base is either a real
-            # deletion ('D') or an RNA splice-junction ref-skip ('N'); N
-            # positions must NOT be treated as deletions.
-            rpos_in_skipped = False
-            for jstart, jend in read.junctions:
-                if jstart <= rpos < jend:
-                    rpos_in_skipped = True
-                    break
-            if not rpos_in_skipped:
-                deletions.append((rpos, rpos + 1))
-        else:
-            base = qseq[qpos].upper()
-            if base in _VALID_BASES:
-                if collect_bases:
-                    read.bases[rpos] = base
-                if reference is not None and reference.available:
-                    ref_base = reference.base(region.chrom, rpos)
-                    # Reads are stored reference-oriented in BAM (reverse-strand
-                    # reads are reverse-complemented on write), so query bases
-                    # compare directly against the reference.
-                    if ref_base is not None and ref_base != base:
-                        mismatches[rpos] = base
-        prev_rpos = rpos
+    if seg.cigartuples is not None:
+        ref_cursor = aleft
+        q_cursor = 0
+        for op, length in seg.cigartuples:
+            if op == 0 or op == 7 or op == 8:  # M / = / X
+                op_end = ref_cursor + length
+                ov_start = max(ref_cursor, r_start)
+                ov_end = min(op_end, r_end)
+                if ov_end > ov_start and qlen > 0:
+                    q_off = q_cursor + (ov_start - ref_cursor)
+                    q_stop = min(q_off + (ov_end - ov_start), qlen)
+                    ref_slice = (
+                        reference.get(region.chrom, ov_start, ov_end)
+                        if has_ref
+                        else ""
+                    )
+                    ref_slice_len = len(ref_slice)
+                    for i in range(q_stop - q_off):
+                        base = qseq_upper[q_off + i]
+                        if base in _VALID_BASES:
+                            rpos = ov_start + i
+                            if collect_bases:
+                                read.bases[rpos] = base
+                            if has_ref:
+                                ref_base = (
+                                    ref_slice[i]
+                                    if i < ref_slice_len
+                                    else reference.base(region.chrom, rpos)
+                                )
+                                if ref_base is not None and ref_base != base:
+                                    mismatches[rpos] = base
+                ref_cursor = op_end
+                q_cursor += length
+            elif op == 1:  # I (insertion anchored at preceding ref base)
+                anchor = ref_cursor - 1
+                if ref_cursor > aleft and r_start <= anchor < r_end and qlen > 0:
+                    ins_seq = qseq_upper[q_cursor : min(q_cursor + length, qlen)]
+                    if ins_seq:
+                        insertions[anchor] = insertions.get(anchor, "") + ins_seq
+                q_cursor += length
+            elif op == 2:  # D (deletion)
+                op_end = ref_cursor + length
+                ov_start = max(ref_cursor, r_start)
+                ov_end = min(op_end, r_end)
+                if ov_end > ov_start:
+                    if deletions and deletions[-1][1] == ov_start:
+                        deletions[-1] = (deletions[-1][0], ov_end)
+                    else:
+                        deletions.append((ov_start, ov_end))
+                ref_cursor = op_end
+            elif op == 3:  # N (intron / skipped reference)
+                read.junctions.append((ref_cursor, ref_cursor + length))
+                ref_cursor += length
+            elif op == 4:  # S (soft clip)
+                q_cursor += length
+            elif op in (5, 6):  # H / P
+                pass
 
     read.mismatches = mismatches
     read.insertions = insertions
-    # merge adjacent single-base deletions into contiguous spans so the deletion
-    # reads as one event (with the correct length) instead of per-base entries
-    merged: List[Tuple[int, int]] = []
-    for s, e in sorted(deletions):
-        if merged and s == merged[-1][1]:
-            merged[-1] = (merged[-1][0], e)
-        else:
-            merged.append((s, e))
-    read.deletions = [
-        (max(s, region.start), min(e, region.end)) for s, e in merged if e > s
-    ]
+    read.deletions = deletions
     return read
 
 
@@ -492,13 +543,14 @@ def fetch_reads(
     seen_bins = {}
     keys: Optional[set] = set(tag_keys) if tag_keys is not None else None
     try:
-        with pysam.AlignmentFile(fspath(bam_path), "rb") as bam:
+        with _open_alignment(bam_path, reference=ref) as bam:
+            chrom = _resolve_contig(region.chrom, bam.references)
             if keys is None:
                 # auto-detect collectable simple tags from a bounded peek at
                 # the first reads in the region (barcodes etc., minus bookkeeping)
                 detected: set = set()
                 for n_probed, probe_seg in enumerate(
-                    bam.fetch(region.chrom, region.start, region.end)
+                    bam.fetch(chrom, region.start, region.end)
                 ):
                     for tag in probe_seg.get_tags():
                         key = tag[0]
@@ -511,7 +563,7 @@ def fetch_reads(
                     ):
                         break
                 keys = detected
-            for seg in bam.fetch(region.chrom, region.start, region.end):
+            for seg in bam.fetch(chrom, region.start, region.end):
                 if seg.is_unmapped or seg.is_supplementary:
                     continue
                 if not keep_secondary and seg.is_secondary:
@@ -582,9 +634,10 @@ def compute_coverage(
     close_ref = not isinstance(reference, Reference)
     ref_seq = ref.get(region.chrom, region.start, region.end) if (mismatches is not None and ref.available) else ""
     try:
-        with pysam.AlignmentFile(fspath(bam_path), "rb") as bam:
+        with _open_alignment(bam_path, reference=ref) as bam:
+            chrom = _resolve_contig(region.chrom, bam.references)
             for col in bam.pileup(
-                region.chrom,
+                chrom,
                 region.start,
                 region.end,
                 min_base_quality=min_base_quality,
