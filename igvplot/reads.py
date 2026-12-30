@@ -97,16 +97,19 @@ class Read:
 class Reference:
     """Lazy per-region reference-sequence accessor.
 
-    Serves single bases from small cached slices of the reference, which is
-    far cheaper than one ``FastaFile.fetch`` call per read. Falls back to
-    inert behaviour (base() -> None) when no fasta is available.
+    Serves single bases from aligned 4 kb cached chunks of the reference, which
+    is far cheaper than one ``FastaFile.fetch`` call per base or read. Falls
+    back to inert behaviour (``base() -> None``) when no fasta is available.
     """
+
+    _CHUNK_SIZE = 4096
 
     def __init__(self, fasta_path: Optional[str] = None, fasta_obj: Optional[pysam.FastaFile] = None):
         self._fasta = fasta_obj
         if fasta_path is not None:
             self._fasta = pysam.FastaFile(fspath(fasta_path))
         self._cache: Dict[Tuple[str, int, int], str] = {}
+        self._chunk_cache: Dict[Tuple[str, int], str] = {}
 
     def close(self) -> None:
         if self._fasta is not None:
@@ -115,6 +118,8 @@ class Reference:
             except Exception:
                 pass
         self._fasta = None
+        self._cache.clear()
+        self._chunk_cache.clear()
 
     def __enter__(self):
         return self
@@ -129,6 +134,8 @@ class Reference:
     def get(self, chrom: str, start: int, end: int) -> str:
         if self._fasta is None:
             return ""
+        start = max(0, int(start))
+        end = max(start, int(end))
         key = (chrom, start, end)
         seq = self._cache.get(key)
         if seq is None:
@@ -141,11 +148,22 @@ class Reference:
 
     def base(self, chrom: str, pos: int) -> Optional[str]:
         """Reference base at 0-based ``pos`` (uppercase), or None if unknown."""
-        for span in ((max(0, pos - 64), pos + 64), (pos, pos + 1)):
-            seq = self.get(chrom, span[0], span[1])
-            idx = pos - span[0]
-            if 0 <= idx < len(seq):
-                return seq[idx]
+        if self._fasta is None or pos < 0:
+            return None
+        chunk_idx = pos // self._CHUNK_SIZE
+        ckey = (chrom, chunk_idx)
+        seq = self._chunk_cache.get(ckey)
+        if seq is None:
+            cstart = chunk_idx * self._CHUNK_SIZE
+            cend = cstart + self._CHUNK_SIZE
+            try:
+                seq = self._fasta.fetch(chrom, cstart, cend).upper()
+            except (KeyError, ValueError):
+                seq = ""
+            self._chunk_cache[ckey] = seq
+        idx = pos - chunk_idx * self._CHUNK_SIZE
+        if 0 <= idx < len(seq):
+            return seq[idx]
         return None
 
 
@@ -476,15 +494,21 @@ def fetch_reads(
     try:
         with pysam.AlignmentFile(fspath(bam_path), "rb") as bam:
             if keys is None:
-                # auto-detect collectable simple tags from a peek at the first
-                # reads in the region (barcodes etc., minus bookkeeping tags)
+                # auto-detect collectable simple tags from a bounded peek at
+                # the first reads in the region (barcodes etc., minus bookkeeping)
                 detected: set = set()
-                for probe_seg in bam.fetch(region.chrom, region.start, region.end):
+                for n_probed, probe_seg in enumerate(
+                    bam.fetch(region.chrom, region.start, region.end)
+                ):
                     for tag in probe_seg.get_tags():
                         key = tag[0]
                         if key not in _TAG_BLOCKLIST and _simple_tag_value(probe_seg, key) is not None:
                             detected.add(key)
-                    if len(detected) > 32 or probe_seg.reference_start > region.start + 1000:
+                    if (
+                        n_probed >= 200
+                        or len(detected) > 32
+                        or probe_seg.reference_start > region.start + 1000
+                    ):
                         break
                 keys = detected
             for seg in bam.fetch(region.chrom, region.start, region.end):
@@ -556,6 +580,7 @@ def compute_coverage(
 
     ref = reference if isinstance(reference, Reference) else Reference(reference)
     close_ref = not isinstance(reference, Reference)
+    ref_seq = ref.get(region.chrom, region.start, region.end) if (mismatches is not None and ref.available) else ""
     try:
         with pysam.AlignmentFile(fspath(bam_path), "rb") as bam:
             for col in bam.pileup(
@@ -570,12 +595,13 @@ def compute_coverage(
                 idx = pos - region.start
                 if idx < 0 or idx >= n:
                     continue
+                ref_base = ref_seq[idx] if idx < len(ref_seq) else None
                 depth = 0
                 for pread in col.pileups:
                     seg = pread.alignment
                     if seg.is_unmapped or seg.is_supplementary or seg.is_secondary:
                         continue
-                    if seg.is_duplicate:
+                    if seg.is_duplicate or seg.is_qcfail:
                         continue
                     if min_mapq and seg.mapping_quality < min_mapq:
                         continue
@@ -587,14 +613,12 @@ def compute_coverage(
                     if pread.is_del or pread.is_refskip:
                         continue
                     depth += 1
-                    if mismatches is not None:
+                    if mismatches is not None and ref_base is not None:
                         qpos = pread.query_position
                         if qpos is not None:
                             base = (seg.query_sequence or "")[qpos : qpos + 1].upper()
-                            if base in _VALID_BASES:
-                                ref_base = ref.base(region.chrom, pos)
-                                if ref_base is not None and ref_base != base:
-                                    mismatches[idx] += 1
+                            if base in _VALID_BASES and ref_base != base:
+                                mismatches[idx] += 1
                 depths[idx] = depth
     finally:
         if close_ref:

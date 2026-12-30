@@ -19,9 +19,20 @@ from matplotlib.gridspec import GridSpec
 
 from .bigwig import read_bigwig_coverage
 from .features import load_features
+from .parsers import (
+    _iupac_to_regex,
+    _looks_like_star_sj,
+    _parse_bed_features,
+    _parse_bedpe,
+    _parse_junction_bed,
+    _parse_star_sj,
+    _parse_variants,
+)
 from .plot import (
     _fs,
     _gradient_area,
+    _range_badge,
+    _read_exon_blocks,
     _tlabel,
     build_legend_items,
     draw_base_mod_track,
@@ -56,6 +67,14 @@ from .theme import (
 __all__ = ["GenomeView", "plot_view"]
 
 
+class _OneBasedLocator(mticker.MaxNLocator):
+    """Pick clean round 1-based genomic ticks (e.g. 6,950 / 7,000 / 7,050)
+    and place them at their corresponding 0-based data positions (t - 1)."""
+
+    def tick_values(self, vmin, vmax):
+        return super().tick_values(vmin + 1.0, vmax + 1.0) - 1.0
+
+
 def _xy(ax) -> Tuple[float, float]:
     """Return (xmin, xmax) as floats for an axis."""
     x0, x1 = ax.get_xlim()
@@ -70,190 +89,6 @@ def _human_bp(n: float) -> str:
     if n >= 1000:
         return f"{n / 1000:.1f} kb"
     return f"{int(n)} bp"
-
-
-def _parse_bed_features(bed_path: str) -> list:
-    """Parse BED3+ -> list of (chrom, start, end, name, score)."""
-
-    features = []
-    with open(bed_path) as fh:
-        for line in fh:
-            line = line.strip()
-            if not line or line.startswith("#") or line.startswith(("track", "browser")):
-                continue
-            parts = line.split("\t")
-            if len(parts) < 3:
-                continue
-            try:
-                s, e = int(parts[1]), int(parts[2])
-            except ValueError:
-                continue
-            name = parts[3] if len(parts) > 3 else ""
-            score = None
-            if len(parts) > 4:
-                try:
-                    score = float(parts[4])
-                except ValueError:
-                    score = None
-            features.append((parts[0], s, e, name, score))
-    return features
-
-
-def _parse_variants(source: str, chrom_filter: Optional[str] = None) -> dict:
-    """Parse a VCF or BED of variants -> ``{0-based pos: "REF>ALT"}``."""
-    sites: Dict[int, str] = {}
-    lower = str(source).lower()
-    is_vcf = lower.endswith(".vcf") or lower.endswith(".vcf.gz")
-    with open(source) as fh:
-        for line in fh:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split("\t")
-            if len(parts) < 2:
-                continue
-            if is_vcf:
-                # VCF: POS is 1-based, need REF+ALT
-                if len(parts) < 5:
-                    continue
-                try:
-                    chrom, pos1, ref, alt = parts[0], int(parts[1]), parts[3], parts[4].split(",")[0]
-                except (ValueError, IndexError):
-                    continue
-            else:
-                # BED3+ : start is 0-based
-                try:
-                    chrom, pos1, ref, alt = parts[0], int(parts[1]) + 1, parts[3], parts[4]
-                except (ValueError, IndexError):
-                    continue
-            if chrom_filter is not None and chrom != chrom_filter:
-                continue
-            sites[pos1 - 1] = f"{ref}>{alt}"
-    return sites
-
-
-def _parse_junction_bed(bed_path: str, chrom_filter: Optional[str] = None) -> dict:
-    """Parse a junction BED -> ``{(start, end): count}``.
-
-    Columns: ``chrom<TAB>start<TAB>end<TAB>[name]<TAB>[count]``. If the 5th
-    column is numeric it is used as the supporting-read count, else 1.
-    """
-    counts: Dict[Tuple[int, int], int] = {}
-    with open(bed_path) as fh:
-        for line in fh:
-            line = line.strip()
-            if not line or line.startswith("#") or line.startswith(("track", "browser")):
-                continue
-            parts = line.split("\t")
-            if len(parts) < 3:
-                continue
-            if chrom_filter is not None and parts[0] != chrom_filter:
-                continue
-            try:
-                s, e = int(parts[1]), int(parts[2])
-            except ValueError:
-                continue
-            if e <= s:
-                continue
-            count = 1
-            if len(parts) > 4:
-                try:
-                    count = max(int(parts[4]), 1)
-                except ValueError:
-                    pass
-            counts[(s, e)] = counts.get((s, e), 0) + count
-    return counts
-
-
-def _looks_like_star_sj(sj_path: str) -> bool:
-    """Heuristic: STAR SJ.out.tab lines have >= 9 tab-separated columns
-    (junction BED files carry at most 8)."""
-    try:
-        with open(sj_path) as fh:
-            for line in fh:
-                line = line.strip()
-                if line and not line.startswith("#"):
-                    return len(line.split("\t")) >= 9
-    except OSError:
-        pass
-    return False
-
-
-def _parse_star_sj(sj_path: str, chrom_filter: Optional[str] = None) -> dict:
-    """Parse a STAR ``SJ.out.tab`` -> ``{(start, end): count}``.
-
-    STAR columns (0-based): 0 chrom, 1 intron start (1-based inclusive),
-    2 intron end (1-based inclusive), 3 strand (0/1/2), 4 motif, 5 annotated
-    flag, 6 uniquely-mapping spanning reads, 7 multi-mapping spanning reads,
-    8 max spliced overhang. The junction count is the total number of
-    spanning reads (unique + multi).
-    """
-    counts: Dict[Tuple[int, int], int] = {}
-    with open(sj_path) as fh:
-        for line in fh:
-            parts = line.strip().split("\t")
-            if len(parts) < 9 or parts[0] == "chrom":
-                continue
-            if chrom_filter is not None and parts[0] != chrom_filter:
-                continue
-            try:
-                s = int(parts[1]) - 1  # STAR intron start is 1-based
-                e = int(parts[2])  # 1-based inclusive == 0-based exclusive
-                count = int(parts[6]) + int(parts[7])
-            except ValueError:
-                continue
-            if e <= s:
-                continue
-            counts[(s, e)] = counts.get((s, e), 0) + max(count, 1)
-    return counts
-
-
-def _parse_bedpe(
-    bedpe_path: str, chrom_filter: Optional[str] = None
-) -> List[Tuple[int, int, float]]:
-    """Parse a BEDPE file -> ``[(start1, end2, score), ...]`` arcs.
-
-    Only records whose **both** ends lie on ``chrom_filter`` are kept (each
-    arc is drawn within one region). The score (column 8, ``score``) defaults
-    to 1.0 when absent or non-numeric.
-    """
-    arcs: List[Tuple[int, int, float]] = []
-    with open(bedpe_path) as fh:
-        for line in fh:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split("\t")
-            if len(parts) < 6:
-                continue
-            if chrom_filter is not None and (parts[0] != chrom_filter or parts[3] != chrom_filter):
-                continue
-            try:
-                s1, e1 = int(parts[1]), int(parts[2])
-                s2, e2 = int(parts[4]), int(parts[5])
-            except ValueError:
-                continue
-            score = 1.0
-            if len(parts) > 7:
-                try:
-                    score = float(parts[7])
-                except ValueError:
-                    pass
-            start, end = min(s1, s2), max(e1, e2)
-            if end > start:
-                arcs.append((start, end, score))
-    return arcs
-
-
-def _iupac_to_regex(motif: str) -> str:
-    """Translate an IUPAC motif to a regex character class (case-insensitive)."""
-    classes = {
-        "A": "A", "C": "C", "G": "G", "T": "T", "U": "T",
-        "R": "AG", "Y": "CT", "S": "GC", "W": "AT", "K": "GT",
-        "M": "AC", "B": "CGT", "D": "AGT", "H": "ACT", "V": "ACG",
-        "N": "ACGT", ".": "ACGT",
-    }
-    return "".join(f"[{classes.get(ch.upper(), ch)}]" for ch in motif)
 
 
 def _style_gene_labels(ax) -> None:
@@ -348,6 +183,7 @@ class GenomeView:
         self.sites: Dict[int, str] = {}
         self._reference = Reference(reference) if reference is not None else None
         self._legend_items: List[Tuple[str, str]] = []
+        self._continuous_legend: Optional[Tuple[str, str, float, float]] = None
         self._show_legend = True
         self._highlight_regions: List[Tuple[float, float, str, float]] = []
         self._base_mods: Dict[int, tuple] = {}
@@ -368,6 +204,7 @@ class GenomeView:
         feature_types: Optional[set] = None,
         min_feature_length: int = 0,
         feature_colors: Optional[dict] = None,
+        ylabel: str = "genes",
     ) -> "GenomeView":
         """Add a gene/feature track rendered by dna_features_viewer.
 
@@ -437,11 +274,13 @@ class GenomeView:
             levels = _feature_levels(record)
             _style_gene_patches(ax, levels)
             _style_gene_labels(ax)
-            ax.set_ylim(-0.3, (levels - 1) + 0.3)
-            # Clip any ruler ticks left behind; the bottom axis owns the ruler.
-            ax.set_xticks([])
-            ax.tick_params(axis="x", which="both", length=0)
+            ax.set_ylim(-0.42, (levels - 1) + 0.42)
+            # Re-enable the axis frame (dfv turns it off) so ylabel & left spine render.
+            ax.set_axis_on()
+            ax.tick_params(axis="x", which="both", bottom=False, labelbottom=False)
             ax.set_yticks([])
+            if ylabel:
+                _tlabel(ax, ylabel)
 
         self.tracks.append(Track(weight=weight, kind="features", draw=_draw))
         return self
@@ -630,8 +469,8 @@ class GenomeView:
                 )
             )
             ax.text(
-                region.start + wb,
-                0.20,
+                region.start + wb / 2.0,
+                0.22,
                 label or _human_bp(wb),
                 ha="center",
                 va="bottom",
@@ -639,7 +478,7 @@ class GenomeView:
                 color="#3d4451",
             )
             ax.set_xlim(region.start, region.end)
-            ax.set_ylim(-0.3, 0.6)
+            ax.set_ylim(-0.3, 0.7)
             ax.set_yticks([])
             _tlabel(ax, "scale", fontsize=9)
 
@@ -752,7 +591,7 @@ class GenomeView:
         """
 
         def _draw(ax, region):
-            x = np.arange(region.start, region.end, dtype=float)
+            edges = np.arange(region.start, region.end + 1, dtype=float)
             series, tops = [], []
             for bam_path, color, slabel in samples:
                 if bam_path is None:
@@ -760,14 +599,26 @@ class GenomeView:
                 depths, _ = compute_coverage(bam_path, region, reference=reference, min_mapq=min_mapq)
                 series.append((depths, color, slabel))
                 tops.append(float(depths.max()) if depths.size else 0.0)
-            top = ymax if ymax is not None else max(tops, default=1.0)
+            top = float(ymax) if ymax is not None else max(max(tops, default=0.0), 1.0)
             for depths, color, slabel in series:
-                ax.fill_between(x, depths, step="mid", color=color, alpha=0.32, lw=0, label=slabel)
-                ax.step(x, depths, where="mid", color=color, lw=1.1, zorder=3)
-            ax.set_ylim(0, max(float(top), 1e-9))
+                if depths.size:
+                    y_step = np.append(depths, depths[-1])
+                    ax.fill_between(edges, y_step, step="post", color=color, alpha=0.32, lw=0, label=slabel)
+                    ax.step(edges, y_step, where="post", color=color, lw=1.1, zorder=3)
+            ax.set_ylim(0, max(top, 1e-9))
             ax.set_yticks([])
+            _range_badge(ax, 0.0, top)
             if len(samples) > 1:
-                ax.legend(fontsize=_fs(9), frameon=False, ncol=len(samples), loc="upper right")
+                leg = ax.legend(
+                    fontsize=_fs(8.5),
+                    frameon=True,
+                    facecolor="white",
+                    edgecolor=SPINE,
+                    framealpha=0.92,
+                    ncol=len(samples),
+                    loc="upper right",
+                )
+                leg.get_frame().set_linewidth(0.6)
             _tlabel(ax, label)
 
         self.tracks.append(Track(weight=weight, kind="coverage_overlay", draw=_draw))
@@ -792,19 +643,23 @@ class GenomeView:
         """
 
         def _draw(ax, region):
-            x = np.arange(region.start, region.end, dtype=float)
+            edges = np.arange(region.start, region.end + 1, dtype=float)
             fwd, _ = compute_coverage(bam_path, region, reference=reference,
                                       min_mapq=min_mapq, strand="forward")
             rev, _ = compute_coverage(bam_path, region, reference=reference,
                                       min_mapq=min_mapq, strand="reverse")
-            ax.fill_between(x, fwd, step="mid", color=forward_color, alpha=0.5, lw=0, zorder=2)
-            ax.step(x, fwd, where="mid", color=forward_color, lw=1.1, zorder=3)
-            ax.fill_between(x, -rev, step="mid", color=reverse_color, alpha=0.5, lw=0, zorder=2)
-            ax.step(x, -rev, where="mid", color=reverse_color, lw=1.1, zorder=3)
+            if fwd.size:
+                fwd_step = np.append(fwd, fwd[-1])
+                rev_step = np.append(rev, rev[-1])
+                ax.fill_between(edges, fwd_step, step="post", color=forward_color, alpha=0.5, lw=0, zorder=2)
+                ax.step(edges, fwd_step, where="post", color=forward_color, lw=1.1, zorder=3)
+                ax.fill_between(edges, -rev_step, step="post", color=reverse_color, alpha=0.5, lw=0, zorder=2)
+                ax.step(edges, -rev_step, where="post", color=reverse_color, lw=1.1, zorder=3)
             ax.axhline(0, color="#888888", lw=0.8, zorder=1)
-            top = ymax if ymax is not None else max(float(fwd.max()), float(rev.max()), 1.0)
+            top = float(ymax) if ymax is not None else max(float(fwd.max()) if fwd.size else 0.0, float(rev.max()) if rev.size else 0.0, 1.0)
             ax.set_ylim(-top, top)
             ax.set_yticks([])
+            _range_badge(ax, -top, top)
             _tlabel(ax, ylabel)
 
         self.tracks.append(Track(weight=weight, kind="coverage_strands", draw=_draw))
@@ -853,8 +708,17 @@ class GenomeView:
             )
             if len(samples) > 1:
                 handles = [mpatches.Patch(facecolor=c, edgecolor="none", label=lab) for _, c, lab in samples]
-                ax.legend(handles=handles, fontsize=_fs(9), frameon=False,
-                          ncol=min(3, len(samples)), loc="upper right")
+                leg = ax.legend(
+                    handles=handles,
+                    fontsize=_fs(8.5),
+                    frameon=True,
+                    facecolor="white",
+                    edgecolor=SPINE,
+                    framealpha=0.92,
+                    ncol=min(3, len(samples)),
+                    loc="upper right",
+                )
+                leg.get_frame().set_linewidth(0.6)
             _tlabel(ax, label)
 
         self.tracks.append(Track(weight=weight, kind="reads_overlay", draw=_draw))
@@ -983,16 +847,20 @@ class GenomeView:
             vals = np.log1p(np.clip(vals, 0.0, None))
 
         def _draw(ax, region):
-            x = np.arange(region.start, region.end, dtype=float)
-            if vals.size and float(vals.min()) >= 0:
-                _gradient_area(ax, x, vals, color, zorder=1)
-            else:
-                ax.fill_between(x, vals, step="mid", color=color, alpha=0.4, lw=0, zorder=1)
-            ax.step(x, vals, where="mid", color=color, lw=1.0, zorder=2)
+            x = np.arange(region.start, region.end, dtype=float) + 0.5
+            edges = np.arange(region.start, region.end + 1, dtype=float)
+            if vals.size:
+                y_step = np.append(vals, vals[-1])
+                if float(vals.min()) >= 0:
+                    _gradient_area(ax, x, vals, color, zorder=1)
+                else:
+                    ax.fill_between(edges, y_step, step="post", color=color, alpha=0.4, lw=0, zorder=1)
+                ax.step(edges, y_step, where="post", color=color, lw=1.0, zorder=2)
             lo = min(0.0, float(vals.min())) if vals.size else 0.0
-            hi = ymax if ymax is not None else (float(vals.max()) if vals.size else 1.0)
+            hi = float(ymax) if ymax is not None else (float(vals.max()) if vals.size else 1.0)
             ax.set_ylim(min(lo, hi), max(hi, 1e-9))
             ax.set_yticks([])
+            _range_badge(ax, min(lo, hi), max(hi, 1e-9))
             _tlabel(ax, ylabel)
 
         self.tracks.append(Track(weight=weight, kind="signal", draw=_draw))
@@ -1028,26 +896,29 @@ class GenomeView:
 
         def _draw(ax, region):
             xs, gcs = [], []
-            for start in range(region.start, region.end, step):
-                lo = start - region.start
-                hi = lo + window
-                if hi > len(seq):
-                    break
+            half = max(1, window // 2)
+            seq_len = len(seq)
+            for offset in range(0, seq_len, max(1, step)):
+                lo = max(0, offset - half)
+                hi = min(seq_len, offset + half)
                 chunk = seq[lo:hi].upper()
                 if not chunk:
                     continue
                 g = chunk.count("G") + chunk.count("C")
                 gc = 100.0 * g / len(chunk)
-                xs.append(start + window / 2)
+                xs.append(region.start + offset + 0.5)
                 gcs.append(gc)
             if not xs:
                 ax.axis("off")
                 return
-            _gradient_area(ax, np.asarray(xs, float), np.asarray(gcs, float), color, zorder=1)
-            ax.step(xs, gcs, where="mid", color=color, lw=1.0, zorder=2)
+            x_arr = np.asarray(xs, dtype=float)
+            y_arr = np.asarray(gcs, dtype=float)
+            _gradient_area(ax, x_arr, y_arr, color, zorder=1)
+            ax.step(x_arr, y_arr, where="mid", color=color, lw=1.0, zorder=2)
             ax.set_xlim(region.start, region.end)
             ax.set_ylim(0, 100)
             ax.set_yticks([])
+            _range_badge(ax, 0.0, 100.0, suffix="%")
             _tlabel(ax, ylabel)
 
         self.tracks.append(Track(weight=weight, kind="gc", draw=_draw))
@@ -1126,22 +997,23 @@ class GenomeView:
         """
         import matplotlib.patches as mpatches
 
-        sites = self._parse_mod_fraction(sites)
+        parsed = self._parse_mod_fraction_entries(sites, default_color=color)
 
         def _draw(ax, region):
-            for pos, frac in sites.items():
+            for pos, (frac, site_color) in parsed.items():
                 if not region.overlaps(pos, pos + 1):
                     continue
                 frac = max(0.0, min(float(ymax), frac))
                 ax.add_patch(
                     mpatches.Rectangle(
                         (pos + 0.15, 0), 0.7, frac,
-                        facecolor=color, edgecolor="none", alpha=0.9, zorder=2,
+                        facecolor=site_color, edgecolor="none", alpha=0.9, zorder=2,
                     )
                 )
             ax.set_xlim(region.start, region.end)
             ax.set_ylim(0, float(ymax) * 1.08)
             ax.set_yticks([])
+            _range_badge(ax, 0.0, float(ymax))
             _tlabel(ax, label)
 
         self.tracks.append(Track(weight=weight, kind="mod_fraction", draw=_draw))
@@ -1170,13 +1042,17 @@ class GenomeView:
             np.divide(mism, depths, out=frac, where=depths > 0)
 
         def _draw(ax, region):
-            x = np.arange(region.start, region.end, dtype=float)
-            ax.fill_between(x, frac, step="mid", color=color, alpha=0.85, lw=0, zorder=2)
-            ax.step(x, frac, where="mid", color=color, lw=1.1, zorder=3)
+            edges = np.arange(region.start, region.end + 1, dtype=float)
+            if frac.size:
+                y_step = np.append(frac, frac[-1])
+                ax.fill_between(edges, y_step, step="post", color=color, alpha=0.85, lw=0, zorder=2)
+                ax.step(edges, y_step, where="post", color=color, lw=1.1, zorder=3)
             ax.set_xlim(region.start, region.end)
             top = float(frac.max()) if frac.size else 1.0
-            ax.set_ylim(0, max(top, 1e-6) * 1.1)
+            ylim_top = max(top, 1e-6) * 1.1
+            ax.set_ylim(0, ylim_top)
             ax.set_yticks([])
+            _range_badge(ax, 0.0, max(top, 0.0))
             _tlabel(ax, label)
 
         self.tracks.append(Track(weight=weight, kind="variant_fraction", draw=_draw))
@@ -1214,20 +1090,33 @@ class GenomeView:
         for r in reads:
             s = max(region.start, r.aleft)
             e = min(region.end, r.aright)
-            depth[s - region.start : e - region.start] += 1
+            if e <= s:
+                continue
+            # Count aligned exon blocks only (exclude CIGAR 'N' introns and deletions)
+            for bs, be in _read_exon_blocks(r, s, e):
+                depth[bs - region.start : be - region.start] += 1
+            for ds, de in r.deletions:
+                ds_c = max(ds, s)
+                de_c = min(de, e)
+                if de_c > ds_c:
+                    depth[ds_c - region.start : de_c - region.start] -= 1
             for p in r.mismatches:
                 if region.start <= p < region.end:
                     conv[p - region.start] += 1
+        depth = np.clip(depth, 0.0, None)
         frac = np.divide(conv, depth, out=np.zeros_like(conv), where=depth > 0)
 
         def _draw(ax, region):
-            x = np.arange(region.start, region.end, dtype=float)
-            ax.fill_between(x, frac, step="mid", color=color, alpha=0.85, lw=0, zorder=2)
-            ax.step(x, frac, where="mid", color=color, lw=1.1, zorder=3)
+            edges = np.arange(region.start, region.end + 1, dtype=float)
+            if frac.size:
+                y_step = np.append(frac, frac[-1])
+                ax.fill_between(edges, y_step, step="post", color=color, alpha=0.85, lw=0, zorder=2)
+                ax.step(edges, y_step, where="post", color=color, lw=1.1, zorder=3)
             ax.set_xlim(region.start, region.end)
             top = float(frac.max()) if frac.size else 1.0
             ax.set_ylim(0, max(top, 1e-6) * 1.1)
             ax.set_yticks([])
+            _range_badge(ax, 0.0, max(top, 0.0))
             _tlabel(ax, label)
 
         self.tracks.append(Track(weight=weight, kind="conversion_fraction", draw=_draw))
@@ -1284,20 +1173,56 @@ class GenomeView:
         return self
 
     @staticmethod
-    def _parse_mod_fraction(sites) -> Dict[int, float]:
-        """Normalise a mod-fraction spec to ``{0-based pos: fraction}``."""
-        out: Dict[int, float] = {}
-        for pos, vals in sites.items() if hasattr(sites, "items") else sites:
-            if hasattr(sites, "items"):
+    def _parse_mod_fraction_entries(
+        sites, default_color: str = SASHIMI
+    ) -> Dict[int, Tuple[float, str]]:
+        """Normalise a mod-fraction spec to ``{0-based pos: (fraction, color)}``.
+
+        Accepts:
+        - ``{pos: fraction}``
+        - ``{pos: (strand, label, fraction)}``
+        - ``{pos: (strand, label, fraction, color)}``
+        - iterable of ``(pos, fraction)``, ``(pos, strand, label, fraction)``,
+          or ``(pos, strand, label, fraction, color)``.
+        """
+        out: Dict[int, Tuple[float, str]] = {}
+        if hasattr(sites, "items"):
+            for pos, vals in sites.items():
+                site_color = default_color
                 if isinstance(vals, (tuple, list)):
-                    frac = float(vals[0])
+                    if len(vals) >= 4:
+                        frac = float(vals[2])
+                        site_color = str(vals[3])
+                    elif len(vals) == 3:
+                        frac = float(vals[2])
+                    elif len(vals) == 2:
+                        frac = float(vals[1])
+                    else:
+                        frac = float(vals[0])
                 else:
                     frac = float(vals)
-            else:
-                # (pos, frac) or (pos, strand, label, frac)
-                pos, frac = vals[0], float(vals[-1])
-            out[int(pos)] = max(0.0, min(1.0, frac))
+                out[int(pos)] = (max(0.0, min(1.0, frac)), site_color)
+        else:
+            for item in sites:
+                site_color = default_color
+                if len(item) >= 5:
+                    pos, frac, site_color = item[0], float(item[3]), str(item[4])
+                elif len(item) == 4:
+                    pos, frac = item[0], float(item[3])
+                elif len(item) >= 2:
+                    pos, frac = item[0], float(item[-1])
+                else:
+                    raise ValueError(f"Unrecognised mod-fraction entry: {item!r}")
+                out[int(pos)] = (max(0.0, min(1.0, frac)), site_color)
         return out
+
+    @staticmethod
+    def _parse_mod_fraction(sites) -> Dict[int, float]:
+        """Normalise a mod-fraction spec to ``{0-based pos: fraction}``."""
+        return {
+            pos: frac
+            for pos, (frac, _c) in GenomeView._parse_mod_fraction_entries(sites).items()
+        }
 
     def add_reads(
         self,
@@ -1400,7 +1325,11 @@ class GenomeView:
 
         self.tracks.append(Track(weight=weight, kind="reads", draw=_draw))
         if self._show_legend:
-            self.add_legend_items(build_legend_items(color_by, reads, group_by, basemod_sites or self._base_mods))
+            items = build_legend_items(color_by, reads, group_by, basemod_sites or self._base_mods)
+            if items:
+                self.add_legend_items(items)
+            elif color_by == "mapq":
+                self._continuous_legend = ("MAPQ", colormap, 0.0, 60.0)
         return self
 
     def add_sashimi(
@@ -1479,12 +1408,22 @@ class GenomeView:
         def _draw(ax, region):
             ax.set_xlim(region.start, region.end)
             ax.set_yticks([])
-            ax.set_xticks([])
+            ax.tick_params(axis="x", which="both", bottom=False, labelbottom=False)
             if label:
                 _tlabel(ax, label)
 
         self.tracks.append(Track(weight=weight, kind="spacer", draw=_draw))
         return self
+
+    def plot(self, fig: Optional[Figure] = None) -> Figure:
+        """Alias for :meth:`render`."""
+        return self.render(fig=fig)
+
+    def __enter__(self) -> "GenomeView":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
 
     # ------------------------------------------------------------------ #
     # rendering
@@ -1500,14 +1439,17 @@ class GenomeView:
         # clamp track weights to a small positive so a 0/negative weight can't
         # produce a zero-height (or degenerate) subplot
         heights = [max(float(t.weight), 1e-3) for t in self.tracks]
-        # reserve a slim top band for the alignment legend so it never
-        # overlaps the first track
+        # reserve a slim top band for the alignment legend / site labels so
+        # nothing overlaps the first track or title
         top = 0.96
-        if self._title:
-            top = 0.88  # extra head-room for the title + site labels
+        if self.sites:
+            top = min(top, 0.92)
         will_legend = bool(self._show_legend and self._legend_items)
-        if will_legend:
-            top = min(top, 0.90)
+        will_cbar = bool(self._show_legend and not will_legend and self._continuous_legend)
+        if will_legend or will_cbar:
+            top = min(top, 0.92)
+        if self._title:
+            top = min(top, 0.87)  # extra head-room for the title + site labels + legend
         gs = GridSpec(
             n,
             1,
@@ -1516,7 +1458,7 @@ class GenomeView:
             hspace=0.08,
             left=0.085,
             right=0.99,
-            bottom=0.06,
+            bottom=0.08,
             top=top,
         )
 
@@ -1541,29 +1483,32 @@ class GenomeView:
                     ax.axvspan(start, end, color=hcolor, alpha=halpha, zorder=0)
 
         # Finalize axes: single shared x range, 1-based genomic ruler on bottom.
+        # IMPORTANT: because all axes share axes[0]'s x-axis, never call
+        # ax.set_xticks([]) on upper axes (that would wipe the bottom ticks).
         bottom = axes[-1]
         for ax in axes[:-1]:
-            ax.set_xticks([])
-            ax.tick_params(axis="x", length=0)
+            ax.tick_params(axis="x", which="both", bottom=False, labelbottom=False, length=0)
             ax.spines["top"].set_visible(False)
             ax.spines["bottom"].set_visible(False)
             ax.spines["right"].set_visible(False)
             ax.spines["left"].set_visible(True)
             ax.spines["left"].set_color(SPINE)
             ax.set_xlim(region.start, region.end)
+        # Ensure bottom axis is visible even if dna_features_viewer turned off its frame.
+        bottom.set_axis_on()
         for sp in ("top", "right"):
             bottom.spines[sp].set_visible(False)
+        bottom.spines["left"].set_visible(True)
+        bottom.spines["bottom"].set_visible(True)
         bottom.spines["left"].set_color(SPINE)
         bottom.spines["bottom"].set_color(SPINE)
 
         # Ensure dna_features_viewer didn't shrink the shared window.
-        for ax in axes:
-            ax.set_xlim(region.start, region.end)
-
         bottom.set_xlim(region.start, region.end)
-        bottom.set_xticks(bottom.get_xticks())
-        fmt = mticker.FuncFormatter(lambda x, p: f"{int(x + 1):,}")
+        bottom.xaxis.set_major_locator(_OneBasedLocator(nbins=8, integer=True))
+        fmt = mticker.FuncFormatter(lambda x, p: f"{int(round(x)) + 1:,}")
         bottom.xaxis.set_major_formatter(fmt)
+        bottom.tick_params(axis="x", which="both", bottom=True, labelbottom=True, length=3.5)
         bottom.set_xlabel(
             f"{region.chrom} position (1-based)", fontsize=_fs(12)
         )
@@ -1572,29 +1517,58 @@ class GenomeView:
         if will_legend:
             from matplotlib.patches import Patch
 
+            # Deduplicate while preserving order
+            seen_labels = set()
+            deduped = []
+            for label, color in self._legend_items:
+                if label not in seen_labels:
+                    seen_labels.add(label)
+                    deduped.append((label, color))
             handles = [
                 Patch(facecolor=color, edgecolor="none", label=label)
-                for label, color in self._legend_items
+                for label, color in deduped
             ]
-            # Slim legend in the reserved band above the top track
-            # (pyGenomeTracks-style), instead of floating outside the figure.
-            leg = fig.legend(
+            # Single-row horizontal legend anchored directly above the top track
+            # so it never collides with the first track or the figure title.
+            fig.legend(
                 handles=handles,
-                loc="upper right",
-                bbox_to_anchor=(0.99, 0.95 if self._title else 1.0),
+                loc="lower right",
+                bbox_to_anchor=(0.99, top + 0.012),
                 frameon=False,
-                fontsize=_fs(9),
+                fontsize=_fs(8.5),
                 labelcolor="#57606a",
-                handlelength=1.2,
-                handleheight=0.8,
+                handlelength=1.1,
+                handleheight=0.75,
+                handletextpad=0.45,
+                columnspacing=1.0,
                 borderaxespad=0,
-                title="alignments",
-                title_fontsize=_fs(9),
-                ncol=1 if len(handles) <= 3 else 2,
+                ncol=min(len(handles), 6),
             )
-            leg.get_title().set_color("#57606a")
+        elif will_cbar and self._continuous_legend is not None:
+            import matplotlib as mpl
+            import matplotlib.colors as mcolors
+
+            cbar_label, cmap_name, vmin, vmax = self._continuous_legend
+            cax = fig.add_axes([0.84, top + 0.022, 0.145, 0.014])
+            norm = mcolors.Normalize(vmin=vmin, vmax=vmax)
+            sm = mpl.cm.ScalarMappable(norm=norm, cmap=mpl.colormaps[cmap_name])
+            cb = fig.colorbar(sm, cax=cax, orientation="horizontal")
+            cb.outline.set_edgecolor(SPINE)
+            cb.outline.set_linewidth(0.6)
+            cb.set_ticks([vmin, vmax])
+            cb.ax.tick_params(labelsize=_fs(7.5), length=2, pad=1.5, colors="#57606a")
+            cax.text(
+                -0.06,
+                0.5,
+                cbar_label,
+                transform=cax.transAxes,
+                ha="right",
+                va="center",
+                fontsize=_fs(8.0),
+                color="#57606a",
+            )
         if self._title:
-            fig.suptitle(self._title, fontsize=_fs(16))
+            fig.suptitle(self._title, fontsize=_fs(15.5), y=0.975)
         return fig
 
     def savefig(self, out_path: str, dpi: Optional[int] = None, **kwargs) -> None:
@@ -1667,8 +1641,11 @@ def plot_view(
     feature_types: Optional[set] = None,
     min_feature_length: int = 0,
     coverage_strand: bool = False,
+    coverage_log: bool = False,
     variants=None,
     gc: bool = False,
+    mismatch_colors: Optional[Dict[str, str]] = None,
+    sample_seed: Optional[int] = None,
     **kwargs,
 ) -> GenomeView:
     """One-call convenience to build and (optionally) save a full view.
@@ -1752,11 +1729,15 @@ def plot_view(
             view.add_coverage_strands(bam_path)
             ok_to_add = True
         elif bigwig is not None:
-            view.add_coverage(bigwig=bigwig, ymax=coverage_ymax)
+            view.add_coverage(bigwig=bigwig, ymax=coverage_ymax, log=coverage_log)
             ok_to_add = True
         elif bam_path is not None:
             view.add_coverage(
-                bam_path, reference=reference, min_mapq=min_mapq, ymax=coverage_ymax
+                bam_path,
+                reference=reference,
+                min_mapq=min_mapq,
+                ymax=coverage_ymax,
+                log=coverage_log,
             )
             ok_to_add = True
 
@@ -1794,6 +1775,8 @@ def plot_view(
             show_insertion_text=show_insertion_text,
             show_deletion_text=show_deletion_text,
             sort_base_pos=sort_base_pos,
+            mismatch_colors=mismatch_colors,
+            sample_seed=sample_seed,
         )
         ok_to_add = True
 

@@ -14,8 +14,23 @@ from typing import List, Optional, Union
 from dna_features_viewer import BiopythonTranslator, GraphicFeature, GraphicRecord
 
 from .region import Region
+from .theme import FEATURE_COLORS, GENE_FACE
 
 __all__ = ["load_features", "crop_to_region", "FeaturesError"]
+
+
+class _IgvBiopythonTranslator(BiopythonTranslator):
+    """BiopythonTranslator that preserves ``SeqFeature.type`` on each
+    ``GraphicFeature`` and maps feature types to the igvplot theme palette."""
+
+    def compute_feature_color(self, feature):
+        ftype = str(getattr(feature, "type", "")).lower()
+        return FEATURE_COLORS.get(ftype, GENE_FACE)
+
+    def translate_feature(self, feature):
+        gf = super().translate_feature(feature)
+        gf.feature_type = getattr(feature, "type", "feature")
+        return gf
 
 
 class FeaturesError(Exception):
@@ -56,7 +71,7 @@ def load_features(
             features=source,
         )
     elif _looks_like_biopython_record(source):
-        record = BiopythonTranslator().translate_record(source)
+        record = _IgvBiopythonTranslator().translate_record(source)
     else:
         raise FeaturesError(
             f"Unsupported annotation source of type {type(source).__name__}; "
@@ -72,12 +87,12 @@ def load_features(
 def _load_from_path(path: str) -> GraphicRecord:
     lower = path.lower()
     if lower.endswith((".gb", ".gbk", ".genbank")):
-        return BiopythonTranslator().translate_record(path)
+        return _IgvBiopythonTranslator().translate_record(path)
     if lower.endswith((".gff", ".gff3", ".gtf")):
         return _load_from_gff(path)
     # Unknown extension -> try as genbank, then as GFF.
     try:
-        return BiopythonTranslator().translate_record(path)
+        return _IgvBiopythonTranslator().translate_record(path)
     except Exception:
         return _load_from_gff(path)
 
@@ -96,7 +111,7 @@ def _load_from_gff(path: str) -> GraphicRecord:
             record = next(GFF.parse(handle))
         except StopIteration:
             raise FeaturesError(f"No records found in GFF file {path!r}")
-    return BiopythonTranslator().translate_record(record)
+    return _IgvBiopythonTranslator().translate_record(record)
 
 
 def _looks_like_biopython_record(source) -> bool:

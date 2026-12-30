@@ -140,4 +140,7 @@ igvplot --version
 ## Extras
 - `pyBigWig`/`bigWigToBedGraph` BigWig coverage (`add_coverage(bigwig=...)`).
 - `feature_types` / `min_feature_length` on `add_features` filter the gene track
-  (for GenBank, types collapse to `'feature'`, so prefer `min_feature_length`).
+  by real GenBank/GFF feature types (e.g. `{"gene", "CDS", "exon"}`) and
+  minimum bp length.
+- `GenomeView` supports the context-manager protocol (`with IGV(...) as gv:`)
+  and `gv.plot()` as an alias for `gv.render()`.

@@ -4,6 +4,47 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.0] - 2026-12-30
+
+### Added
+- Minimal IGV-style data-range badges (`[lo - hi]`) on quantitative tracks
+  (coverage, signal, GC%, VAF, conversion, mod%, strand coverage).
+- Horizontal mini-colorbar for continuous `color_by="mapq"` read tracks.
+- Subtle group dividers and inline group pills when `group_by != "none"`.
+- Clean 1-based round genomic tick locator (`_OneBasedLocator`) so ruler ticks
+  land on round 1-based positions (e.g. `6,950`, `7,000`) instead of `+1` offsets.
+- `GenomeView` context-manager support (`with IGV(...) as gv:`) and `.plot()` alias.
+- Dedicated `igvplot/parsers.py` module with gzip (`.gz`) and `PathLike` support.
+- CLI support for `--color-by tag:NAME`, `--group-by tag:NAME`, `--log-coverage`,
+  `--title`, `--sample-seed`, and `--min-feature-length`.
+- Separated `release.yml` into `build`, `github-release`, and `pypi-publish` jobs.
+
+### Changed
+- Single-row horizontal alignment legend anchored cleanly above the top track
+  so it never overlaps reads or titles; translucent framed legends on overlay tracks.
+- `add_features` now preserves real GenBank/GFF `SeqFeature.type` values via
+  `_IgvBiopythonTranslator`, applies `theme.FEATURE_COLORS` per feature type,
+  and labels the gene track (`ylabel="genes"`).
+- Batch `PatchCollection` / `LineCollection` rendering for read bodies, clips,
+  introns, deletions, and mate links; 4 kb aligned chunk cache in `Reference`.
+- Adaptive base-letter font sizing at base resolution and symmetrical
+  strand-aware `draw_base_mod_track` layout.
+- Updated packaging metadata to PEP 639 (`license = "MIT"` + `license-files`)
+  and fixed repository URLs to `https://github.com/y9c/igvplot`.
+
+### Fixed
+- Shared x-axis tick wiping: upper axes no longer call `set_xticks([])` and
+  bottom `features` tracks keep the genomic ruler visible.
+- `mismatch_colors` now works when `reference` is passed as a file path string.
+- `_parse_mod_fraction` now extracts the fraction (and optional per-site color)
+  from `(strand, label, frac[, color])` tuples instead of reading `strand`.
+- `Region.from_string` now preserves underscores and hyphens in contig names
+  (e.g. `NC_000001.11`, `HLA-A`).
+- Exact `[p, p+1)` per-base step alignment across coverage, signal, VAF, and
+  conversion tracks; `add_conversion_fraction` excludes spliced introns from depth.
+- `draw_read_track` y-label now reports read count rather than packed row count;
+  `draw_sashimi_track` enforces `min_counts`; `add_gc` covers window edges.
+
 ## [0.0.1] - 2026-08-29
 
 First public release.
@@ -84,34 +125,5 @@ First public release.
   and the `--insert-length` / `--read-length` CLI modes); the insert-size statistic
   remains available via `igvplot.summary`.
 
-## [0.1.0] — 2026
-
-### Added
-- IGV-style **read pileup** with per-base mismatch letters, `+` insertions and
-  red deletion bars, packed into rows and clipped to the region.
-- Per-base **coverage** track with the IGV "variant pile" (red ticks where reads
-  mismatch the reference).
-- **Gene / feature** track rendered by `dna_features_viewer` (GenBank / GFF /
-  GTF / `GraphicRecord`), cropped to the region on a shared x-axis.
-- **Reference sequence** row and **site markers** with auto-stacked labels.
-- **Sashimi** (splice-junction) arcs: thickness ∝ supporting reads, height ∝
-  intron length, with read-count labels.
-- **Color-by / group-by** matching igv.js (`strand`, `pairOrientation`,
-  `readgroup`, `mapq`, `insert`, `proper`, `mate`, `basemod`, …), `link_mates`,
-  `show_soft_clips`, `display_mode` (`expanded`/`squished`/`full`) and `sort_by`.
-- **Base-resolution** "show all bases" zoom with a colour-coded reference row.
-- **Base modifications** (m6A / m5C / …) as strand-aware markers, and
-  `color_by="basemod"` to colour reads by the modification they span.
-- **Hi-C** contact heatmap, **TAD** boundaries, **scale bar** and **BED/narrowPeak**
-  annotation tracks.
-- Multi-sample **coverage overlay** and **highlight regions**.
-- BigWig coverage via `pyBigWig` or the UCSC `bigWigToBedGraph` fallback.
-- `plot_view()` one-call API, a fluent `GenomeView` / `IGV`/`AlignmentView`
-  object builder, and a CLI (`single`, variant/`--vcf`/`--bed` batch,
-  `--insert-length`).
-- Global font scaling (`igvplot.set_font_size` / CLI `--fontSize`).
-
-### Changed
-- 2026: README converted to an image-first gallery (see `examples/generate_gallery.py`).
-
-[0.1.0]: https://github.com/yecheng/igvplot/releases/tag/v0.1.0
+[0.1.0]: https://github.com/y9c/igvplot/releases/tag/v0.1.0
+[0.0.1]: https://github.com/y9c/igvplot/releases/tag/v0.0.1

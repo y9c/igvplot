@@ -99,6 +99,32 @@ def _parse_basemod(bed_path: str) -> dict:
     return mods
 
 
+_COLOR_BY_MODES = {
+    "strand", "firstOfPairStrand", "pairOrientation", "mapq", "insert",
+    "tlen", "unexpectedPair", "readgroup", "proper", "mate", "basemod", "none",
+}
+_GROUP_BY_MODES = {
+    "none", "strand", "readgroup", "proper", "mate",
+    "firstOfPairStrand", "pairOrientation", "insert",
+}
+
+
+def _color_by_type(value: str) -> str:
+    if value in _COLOR_BY_MODES or (value.lower().startswith("tag:") and value.split(":", 1)[1].strip()):
+        return value
+    raise argparse.ArgumentTypeError(
+        f"invalid color-by mode {value!r}; choose from {', '.join(sorted(_COLOR_BY_MODES))} or 'tag:NAME'"
+    )
+
+
+def _group_by_type(value: str) -> str:
+    if value in _GROUP_BY_MODES or (value.lower().startswith("tag:") and value.split(":", 1)[1].strip()):
+        return value
+    raise argparse.ArgumentTypeError(
+        f"invalid group-by mode {value!r}; choose from {', '.join(sorted(_GROUP_BY_MODES))} or 'tag:NAME'"
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="igvplot",
@@ -125,9 +151,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-coverage", action="store_true", help="Omit the coverage track")
     p.add_argument("--show-sequence", action="store_true", help="Add a reference sequence row")
     p.add_argument("--bigwig", default=None, help="Use a BigWig file for coverage (avoids pileup on huge BAMs)")
-    p.add_argument("--color-by", default="strand", choices=["strand", "firstOfPairStrand", "pairOrientation", "mapq", "insert", "tlen", "unexpectedPair", "readgroup", "proper", "mate", "basemod", "none"], help="How to colour reads")
+    p.add_argument("--color-by", default="strand", type=_color_by_type, help="How to colour reads (including 'tag:NAME', e.g. 'tag:CB')")
     p.add_argument("--colormap", default="viridis", help="Matplotlib colormap for continuous colour modes (mapq/insert)")
-    p.add_argument("--group-by", default="none", choices=["none", "strand", "readgroup", "proper", "mate", "firstOfPairStrand", "pairOrientation", "insert"], help="Cluster reads vertically by attribute")
+    p.add_argument("--group-by", default="none", type=_group_by_type, help="Cluster reads vertically by attribute (including 'tag:NAME')")
     p.add_argument("--link-mates", action="store_true", help="Draw connectors between paired reads")
     p.add_argument("--show-soft-clips", action="store_true", help="Draw soft-clipped ends as thin bars")
     p.add_argument("--sort-by", default="start", choices=["start", "strand", "mapq", "insert", "mate_start", "name"], help="Order reads within the view")
@@ -145,25 +171,20 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Globally scale all label fonts (points; 8 = default design size)")
     p.add_argument("-V", "--version", action="version", version=f"igvplot {__version__}")
     p.add_argument("--coverage-strand", action="store_true", help="Strand-specific (sense/antisense) coverage")
+    p.add_argument("--log-coverage", action="store_true", help="Plot log1p-scaled coverage")
     p.add_argument("--variants", default=None, help="VCF/BED of variants to mark (REF>ALT)")
     p.add_argument("--gc", action="store_true", help="Add a GC-content track (needs --reference)")
+    p.add_argument("--title", default=None, help="Figure title")
+    p.add_argument("--sample-seed", type=int, default=None, help="Deterministic seed when --max-reads samples reads")
+    p.add_argument("--min-feature-length", type=int, default=0, help="Drop gene features shorter than this many bp")
     return p
 
 
 def _region_from_arg(region_str, window):
     """Accept 'chr:start-end' or a centered 'chr:pos' (with ``window``)."""
-    import re
-
     if region_str is None:
         return None
-    m = re.match(r"^(?P<chrom>[A-Za-z0-9_.]+):(?P<pos>\d+)$", region_str.strip().replace(",", ""))
-    if m:
-        from .region import Region
-
-        return Region.centered(m.group("chrom"), int(m.group("pos")), window)
-    from .region import Region
-
-    return Region.from_string(region_str)
+    return Region.from_string(region_str, window=window)
 
 
 def _centered(chrom, pos1, window):
@@ -214,9 +235,12 @@ def _common_kwargs(args, region, out_path, title=None, sites=None, sort_base_pos
         ),
         basemod=basemod_from_args(args),
         coverage_strand=args.coverage_strand,
+        coverage_log=args.log_coverage,
         variants=args.variants,
         gc=args.gc,
-        title=title,
+        min_feature_length=args.min_feature_length,
+        sample_seed=args.sample_seed,
+        title=title if title is not None else args.title,
         figsize=tuple(args.figsize),
         dpi=args.dpi,
     )
@@ -234,7 +258,7 @@ def main(argv=None) -> int:
         from .plot import set_font_size
 
         set_font_size(args.font_size)
-    out_fmt = args.out_format or ("png" if (args.out and "." in args.out) else "png")
+    out_fmt = args.out_format or "png"
 
     # --- variant / region batch mode -------------------------------------
     if args.vcf or args.bed:
@@ -270,8 +294,7 @@ def main(argv=None) -> int:
         return 0
 
     # --- single region ----------------------------------------------------
-    if args.region is None and not args.out:
-        # allow --vcf/--bed path where region was omitted
+    if args.region is None:
         print("igvplot: a region (or --vcf/--bed) is required", file=sys.stderr)
         build_parser().print_help()
         return 2

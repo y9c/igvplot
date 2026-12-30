@@ -69,15 +69,26 @@ class Region:
         """Parse a human-readable region.
 
         Accepts ``chr1:1,000-2,000`` (1-based, inclusive) or a centred
-        ``chr1:1,000`` (window bp each side). Commas and whitespace around
-        coordinates are ignored.
+        ``chr1:1,000`` (window bp each side). Commas, underscores and whitespace
+        in the coordinate part are ignored while contig names (e.g.
+        ``NC_000001.11``, ``HLA-A``) are preserved verbatim.
         """
-        cleaned = re.sub(r"[\s_,]", "", text).strip()
+        raw = text.strip()
+        if ":" not in raw:
+            raise ValueError(
+                f"Cannot parse region string {text!r}; expected 'chr1:1000-2000'"
+            )
+        chrom, coords_raw = raw.rsplit(":", 1)
+        chrom = chrom.strip()
+        coords = re.sub(r"[\s_,]", "", coords_raw)
+        if not chrom or not re.match(r"^[A-Za-z0-9_.-]+$", chrom):
+            raise ValueError(
+                f"Cannot parse region string {text!r}; expected 'chr1:1000-2000'"
+            )
         # centred 'chr:pos' -> window around a 1-based position
-        centred = re.match(r"^(?P<chrom>[A-Za-z0-9_.]+):(?P<pos>\d+)$", cleaned)
-        if centred:
-            return cls.centered(centred.group("chrom"), int(centred.group("pos")), window)
-        match = re.match(r"^(?P<chrom>[A-Za-z0-9_.]+):(?P<start>\d+)-(?P<end>\d+)$", cleaned)
+        if re.match(r"^\d+$", coords):
+            return cls.centered(chrom, int(coords), window)
+        match = re.match(r"^(?P<start>\d+)-(?P<end>\d+)$", coords)
         if not match:
             raise ValueError(
                 f"Cannot parse region string {text!r}; expected 'chr1:1000-2000'"
@@ -85,7 +96,7 @@ class Region:
         start1, end1 = int(match.group("start")), int(match.group("end"))
         if end1 < start1:
             raise ValueError(f"Region {text!r} has end < start")
-        return cls(match.group("chrom"), start1 - 1, end1)
+        return cls(chrom, start1 - 1, end1)
 
     @classmethod
     def from_any(cls, region: Union["Region", str, tuple, list]) -> "Region":

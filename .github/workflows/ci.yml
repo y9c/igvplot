@@ -20,7 +20,7 @@ jobs:
         run: pip install ruff
 
       - name: Ruff check
-        run: ruff check igvplot scripts examples
+        run: ruff check igvplot scripts examples tests
 
   test:
     name: test (py${{ matrix.python-version }})
@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11"]
+        python-version: ["3.9", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
 

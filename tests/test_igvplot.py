@@ -922,3 +922,214 @@ def test_coverage_log_scale(tmp_path):
     out = tmp_path / "logcov.png"
     gv.savefig(str(out), dpi=70)
     assert out.exists() and out.stat().st_size > 0
+
+
+# --------------------------------------------------------------------------- #
+# Regression tests for global polish & fixes
+# --------------------------------------------------------------------------- #
+def test_region_hyphenated_contig():
+    r = Region.from_string("HLA-A:1,000-2,000")
+    assert (r.chrom, r.start, r.end) == ("HLA-A", 999, 2000)
+    r2 = Region.from_string("NC_000001.11:500", window=50)
+    assert (r2.chrom, r2.start, r2.end) == ("NC_000001.11", 449, 550)
+
+
+def test_bottom_axis_has_visible_genomic_xticks():
+    import matplotlib.pyplot as plt
+
+    # Even when features (dna_features_viewer) is the bottom track, the ruler stays visible
+    gv = GenomeView(region="chrTest:6,930-7,200", reference=_data("genome.fa"))
+    gv.add_coverage(_data("sample.bam"), reference=_data("genome.fa"))
+    gv.add_reads(_data("sample.bam"), reference=_data("genome.fa"), max_reads=30)
+    gv.add_features(_data("annotation.gb"), min_feature_length=3)
+    fig = gv.render()
+    try:
+        bottom = fig.axes[-1]
+        assert bottom.axison
+        assert bottom.spines["bottom"].get_visible()
+        ticks = bottom.get_xticks()
+        assert len(ticks) >= 3, f"expected visible genomic xticks, got {ticks}"
+        # Formatter outputs clean 1-based comma-formatted round positions
+        label = bottom.xaxis.get_major_formatter()(6999, 0)
+        assert label == "7,000"
+        # Round 1-based ticks: (tick + 1) should be multiples of 10 or 5
+        one_based = [int(round(t)) + 1 for t in ticks]
+        assert any(v % 50 == 0 or v % 10 == 0 for v in one_based), one_based
+    finally:
+        plt.close(fig)
+        gv.close()
+
+
+def test_mapq_renders_continuous_colorbar():
+    import matplotlib.pyplot as plt
+
+    gv = GenomeView(region="chrTest:6,930-7,200", reference=_data("genome.fa"))
+    gv.add_reads(_data("sample.bam"), color_by="mapq", colormap="Blues", max_reads=30)
+    fig = gv.render()
+    try:
+        # 1 main track axis + 1 horizontal colorbar axis
+        assert len(fig.axes) == 2
+        assert gv._continuous_legend == ("MAPQ", "Blues", 0.0, 60.0)
+    finally:
+        plt.close(fig)
+        gv.close()
+
+
+def test_group_by_adds_divider_and_pills():
+    import matplotlib.pyplot as plt
+    from igvplot.plot import draw_read_track, pack_reads_into_rows
+
+    # Non-overlapping reads in different groups must NOT share a row
+    reads = [
+        _mk_read(name="f1", aleft=6910, aright=6930, is_reverse=False),
+        _mk_read(name="f2", aleft=6915, aright=6935, is_reverse=False),
+        _mk_read(name="r1", aleft=6960, aright=6980, is_reverse=True),
+        _mk_read(name="r2", aleft=6965, aright=6985, is_reverse=True),
+    ]
+    mapping = pack_reads_into_rows(
+        reads,
+        Region("chrTest", 6900, 7000),
+        group_keys=["forward", "forward", "reverse", "reverse"],
+    )
+    fwd_rows = {mapping[0], mapping[1]}
+    rev_rows = {mapping[2], mapping[3]}
+    assert fwd_rows.isdisjoint(rev_rows)
+
+    fig, ax = plt.subplots(figsize=(8, 4))
+    try:
+        draw_read_track(ax, reads, Region("chrTest", 6900, 7000), group_by="strand")
+        texts = {t.get_text() for t in ax.texts}
+        assert "forward" in texts and "reverse" in texts
+    finally:
+        plt.close(fig)
+
+
+def test_parse_mod_fraction_tuples_and_colors():
+    parsed = GenomeView._parse_mod_fraction_entries(
+        {
+            150: (1, "m5C", 0.90),
+            250: (-1, "m5C", 0.45, "#2c6fbb"),
+            350: 0.60,
+        },
+        default_color="#e5484d",
+    )
+    assert parsed[150] == pytest.approx((0.90, "#e5484d"))
+    assert parsed[250] == pytest.approx((0.45, "#2c6fbb"))
+    assert parsed[350] == pytest.approx((0.60, "#e5484d"))
+    flat = GenomeView._parse_mod_fraction({150: (1, "m5C", 0.90), 250: (-1, "m5C", 0.45)})
+    assert flat[150] == pytest.approx(0.90)
+    assert flat[250] == pytest.approx(0.45)
+
+
+def test_load_features_preserves_real_types_and_colors():
+    from igvplot.theme import FEATURE_COLORS
+
+    rec = load_features(_data("annotation.gb"))
+    ftypes = {str(getattr(f, "feature_type", "")).lower() for f in rec.features}
+    assert "gene" in ftypes
+    assert "exon" in ftypes
+    assert "cds" in ftypes
+    for f in rec.features:
+        ft = str(getattr(f, "feature_type", "")).lower()
+        if ft in FEATURE_COLORS:
+            assert f.color == FEATURE_COLORS[ft]
+
+
+def test_mismatch_colors_works_with_string_reference():
+    import matplotlib.pyplot as plt
+    from igvplot.plot import draw_read_track
+    from igvplot.reads import Read, Reference
+
+    ref_path = _data("genome.fa")
+    with Reference(ref_path) as ref:
+        # Find an 'A' position in chrTest:7000-7050
+        pos_a = next(p for p in range(7000, 7050) if ref.base("chrTest", p) == "A")
+
+    r = Read(
+        name="r_conv",
+        aleft=pos_a - 5,
+        aright=pos_a + 6,
+        is_reverse=False,
+        mapq=60,
+        mismatches={pos_a: "G"},
+    )
+    fig, ax = plt.subplots(figsize=(6, 2))
+    try:
+        draw_read_track(
+            ax,
+            [r],
+            Region("chrTest", pos_a - 10, pos_a + 10),
+            reference=ref_path,  # string path, not Reference object
+            mismatch_colors={"A>G": "#e63946"},
+            show_all_bases=False,
+        )
+        letters = [t for t in ax.texts if t.get_text() == "G"]
+        assert len(letters) == 1
+        assert letters[0].get_color() == "#e63946"
+    finally:
+        plt.close(fig)
+
+
+def test_read_track_ylabel_shows_read_count_not_rows():
+    import matplotlib.pyplot as plt
+    from igvplot.plot import draw_read_track
+
+    # Two non-overlapping reads pack into 1 row, but ylabel must say "2 reads"
+    r1 = _mk_read(name="a", aleft=6910, aright=6940)
+    r2 = _mk_read(name="b", aleft=6960, aright=6990)
+    fig, ax = plt.subplots(figsize=(6, 2))
+    try:
+        n_rows = draw_read_track(ax, [r1, r2], Region("chrTest", 6900, 7000))
+        assert n_rows == 1
+        assert ax.get_ylabel() == "2 reads"
+    finally:
+        plt.close(fig)
+
+
+def test_reference_chunk_cache_reuses_slices():
+    from igvplot.reads import Reference
+
+    with Reference(_data("genome.fa")) as ref:
+        bases = [ref.base("chrTest", p) for p in range(7000, 7050)]
+        assert all(b in "ACGTN" for b in bases)
+        assert len(ref._chunk_cache) == 1  # single 4 kb chunk fetched
+
+
+def test_genomeview_context_manager_and_plot_alias():
+    import matplotlib.pyplot as plt
+
+    with GenomeView(region="chrTest:6,990-7,060", reference=_data("genome.fa")) as gv:
+        gv.add_reads(_data("sample.bam"), max_reads=15)
+        fig = gv.plot()
+        assert fig is not None
+        plt.close(fig)
+    assert gv._reference is None
+
+
+def test_cli_tag_color_by_and_missing_region(tmp_path):
+    from igvplot import cli
+
+    # Missing region without --vcf/--bed must exit with code 2 even if -o is given
+    rc_missing = cli.main([_data("sample.bam"), "-o", str(tmp_path / "x.png")])
+    assert rc_missing == 2
+
+    # tag:CB must be accepted by CLI parser
+    out = tmp_path / "tag.png"
+    rc_tag = cli.main(
+        [
+            _data("sample.bam"),
+            "chrTest:6,990-7,060",
+            "-o",
+            str(out),
+            "--color-by",
+            "tag:CB",
+            "--group-by",
+            "tag:UB",
+            "--dpi",
+            "60",
+            "--figsize",
+            "8",
+            "4",
+        ]
+    )
+    assert rc_tag == 0 and out.exists() and out.stat().st_size > 0

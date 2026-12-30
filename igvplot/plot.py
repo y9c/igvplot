@@ -9,12 +9,13 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 import matplotlib as mpl
+import matplotlib.collections as mcollections
 import matplotlib.colors as mcolors
 import matplotlib.patches as mpatches
 import matplotlib.patheffects as mpatheffects
 import numpy as np
 
-from .reads import BASE_COLORS, Read
+from .reads import BASE_COLORS, Read, Reference
 from .region import Region
 from .theme import (
     BASE_MOD_COLORS,
@@ -22,11 +23,14 @@ from .theme import (
     COVERAGE,
     COVERAGE_MISMATCH,
     DELETION,
+    GROUP_DIVIDER,
     INSERTION,
+    PAIR_ORIENTATION_COLORS,
     REF_BASE,
     SASHIMI,
     SITE,
     SITE_TEXT,
+    SPINE,
     STRAND_FORWARD,
     STRAND_REVERSE,
     STRAND_UNKNOWN,
@@ -100,21 +104,67 @@ def _tlabel(ax, text: str, fontsize: float = 10.5) -> None:
     )
 
 
+def _format_scale_val(val: float) -> str:
+    """Format a numeric y-axis bound concisely (e.g. 0, 42, 0.85, 1.2k)."""
+    if abs(val) < 1e-9:
+        return "0"
+    if abs(val) >= 10000:
+        return f"{val / 1000:.1f}k"
+    if abs(val - round(val)) < 1e-6 and abs(val) >= 1:
+        return f"{int(round(val))}"
+    if abs(val) >= 10:
+        return f"{val:.1f}"
+    return f"{val:.2f}"
+
+
+def _range_badge(ax, lo: float, hi: float, suffix: str = "") -> None:
+    """Draw a minimal IGV-style data-range badge (e.g. ``[0 - 42]``) in the
+    upper-left corner of a quantitative track."""
+    text = f"[{_format_scale_val(lo)} - {_format_scale_val(hi)}{suffix}]"
+    ax.text(
+        0.006,
+        0.92,
+        text,
+        transform=ax.transAxes,
+        ha="left",
+        va="top",
+        fontsize=_fs(7.5),
+        color=TEXT_SOFT,
+        bbox=dict(
+            boxstyle="round,pad=0.12,rounding_size=0.25",
+            facecolor="white",
+            edgecolor="none",
+            alpha=0.72,
+        ),
+        zorder=8,
+    )
+
+
 def _gradient_area(ax, x: np.ndarray, y: np.ndarray, color: str, zorder: int = 1) -> None:
     """Fill the stepped area under ``y`` with a soft vertical colour gradient.
 
-    Builds a step-mid polygon from the depth profile and clips a vertical
-    gradient image to it — a subtle, modern look versus a flat translucent
-    fill.
+    Builds a step-mid polygon from the profile and clips a vertical gradient
+    image to it — a subtle, modern look versus a flat translucent fill.
     """
     from matplotlib.patches import PathPatch
     from matplotlib.path import Path
 
-    # step-mid outline: half-step before/after each value
-    mid = np.concatenate([[x[0]], (x[:-1] + x[1:]) / 2.0, [x[-1]]])
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    if x.size == 0:
+        return
+    if x.size == 1:
+        left_edge, right_edge = x[0] - 0.5, x[0] + 0.5
+        mid = np.array([left_edge, right_edge], dtype=float)
+    else:
+        dx_left = (x[1] - x[0]) / 2.0
+        dx_right = (x[-1] - x[-2]) / 2.0
+        mid = np.concatenate([[x[0] - dx_left], (x[:-1] + x[1:]) / 2.0, [x[-1] + dx_right]])
+        left_edge, right_edge = float(mid[0]), float(mid[-1])
+
     vx = np.repeat(mid, 2)[1:-1]
     vy = np.repeat(y, 2)
-    verts = [(x[0], 0.0), *zip(vx, vy), (x[-1], 0.0), (x[0], 0.0)]
+    verts = [(left_edge, 0.0), *zip(vx, vy), (right_edge, 0.0), (left_edge, 0.0)]
     codes = [Path.MOVETO] + [Path.LINETO] * (len(verts) - 2) + [Path.CLOSEPOLY]
     path = Path(verts, codes)
     patch = PathPatch(path, facecolor="none", edgecolor="none", zorder=zorder)
@@ -125,14 +175,14 @@ def _gradient_area(ax, x: np.ndarray, y: np.ndarray, color: str, zorder: int = 1
     grad = np.linspace(0.0, 1.0, 256).reshape(-1, 1)
     cmap = mcolors.LinearSegmentedColormap.from_list(
         "_igvplot_area",
-        [(rgba[0], rgba[1], rgba[2], 0.30), (rgba[0], rgba[1], rgba[2], 0.92)],
+        [(rgba[0], rgba[1], rgba[2], 0.25), (rgba[0], rgba[1], rgba[2], 0.88)],
     )
     ax.imshow(
         grad,
         aspect="auto",
         cmap=cmap,
         origin="lower",
-        extent=[float(x[0]), float(x[-1]), 0.0, ymax],
+        extent=[left_edge, right_edge, 0.0, ymax],
         zorder=zorder,
         interpolation="bilinear",
         clip_path=patch,
@@ -181,20 +231,29 @@ def pack_reads_into_rows(
         valid,
         key=lambda i: (rank[group_keys[i]], sort_keys[i], clipped[i][0]),
     )
-    row_right_end: List[int] = []
     mapping: Dict[int, int] = {}
+    row_offset = 0
+    row_right_end: List[int] = []
+    prev_group = None
+    has_groups = len(labels) > 1
     for i in order:
+        g = group_keys[i]
+        if has_groups and prev_group is not None and g != prev_group:
+            # Start each group on a fresh block of rows so groups never interleave.
+            row_offset += len(row_right_end)
+            row_right_end = []
+        prev_group = g
         s, e = clipped[i]
         placed = False
-        for row, right_end in enumerate(row_right_end):
+        for local_row, right_end in enumerate(row_right_end):
             if right_end <= s:
-                row_right_end[row] = max(right_end, e)
-                mapping[i] = row
+                row_right_end[local_row] = max(right_end, e)
+                mapping[i] = row_offset + local_row
                 placed = True
                 break
         if not placed:
             row_right_end.append(e)
-            mapping[i] = len(row_right_end) - 1
+            mapping[i] = row_offset + len(row_right_end) - 1
     return mapping
 
 
@@ -249,20 +308,28 @@ def _pack_pairs_into_rows(
         range(len(units)),
         key=lambda u: (rank[units[u][3]], units[u][4], units[u][2][0]),
     )
+    row_offset = 0
     row_right: List[int] = []
     unit_row: Dict[int, int] = {}
+    prev_group = None
+    has_groups = len(labels) > 1
     for u in order:
+        g = units[u][3]
+        if has_groups and prev_group is not None and g != prev_group:
+            row_offset += len(row_right)
+            row_right = []
+        prev_group = g
         cs, ce = units[u][2]
         placed = False
-        for row, rt in enumerate(row_right):
+        for local_row, rt in enumerate(row_right):
             if rt <= cs:
-                row_right[row] = ce
-                unit_row[u] = row
+                row_right[local_row] = ce
+                unit_row[u] = row_offset + local_row
                 placed = True
                 break
         if not placed:
             row_right.append(ce)
-            unit_row[u] = len(row_right) - 1
+            unit_row[u] = row_offset + len(row_right) - 1
 
     mapping: Dict[int, int] = {}
     for u, (name, idxs, _iv, _g, _s) in enumerate(units):
@@ -313,13 +380,7 @@ def _pair_orientation(r: Read) -> str:
     return "RR"
 
 
-_PAIR_ORIENTATION_COLORS = {
-    "FF": "#1f77b4",
-    "FR": "#d62728",
-    "RF": "#ff7f0e",
-    "RR": "#9467bd",
-    "unpaired": "#9e9e9e",
-}
+_PAIR_ORIENTATION_COLORS = PAIR_ORIENTATION_COLORS
 
 # Default colours for common nucleotide modifications come from the theme.
 
@@ -514,14 +575,15 @@ def _read_colormap(color_by: str, colormap: str, reads: List[Read], basemod_site
             return "#e67e22"
         return STRAND_COLORS["unknown"]
 
+    rg_groups = sorted({r.read_group for r in reads if r.read_group is not None})
+    rg_lookup = {
+        g: COLOR_SCHEMES["readgroup"][i % len(COLOR_SCHEMES["readgroup"])]
+        for i, g in enumerate(rg_groups)
+    }
+
     def color_by_readgroup(r):
-        groups = sorted({r.read_group for r in reads if r.read_group is not None})
-        lookup = {
-            g: COLOR_SCHEMES["readgroup"][i % len(COLOR_SCHEMES["readgroup"])]
-            for i, g in enumerate(groups)
-        }
         if r.read_group is not None:
-            return lookup[r.read_group]
+            return rg_lookup[r.read_group]
         return STRAND_COLORS["unknown"]
 
     def make_tag_colorizer(key: str):
@@ -705,232 +767,373 @@ def draw_read_track(
             min(region.end, r.aright),
         )
 
-    used_rows = set()
+    # Resolve reference so mismatch_colors={"A>G": ...} works even if a path
+    # string was passed directly.
+    owned_ref = False
+    ref_obj = reference
+    if reference is not None and not isinstance(reference, Reference):
+        ref_obj = Reference(reference)
+        owned_ref = True
 
-    for idx, r in enumerate(reads):
+    used_rows = set()
+    n_drawn = 0
+    for idx in range(len(reads)):
         row = mapping.get(idx)
         if row is None:
             continue
-        used_rows.add(row)
         s, e = clipped[idx]
         if e - s < 1:
             continue
+        used_rows.add(row)
+        n_drawn += 1
 
-        body_color = color_fn(idx, r)
+    n_used = len(used_rows) if used_rows else 0
 
-        # Soft-clipped ends (thin lighter bars just outside the aligned span).
-        if show_soft_clips and (r.clip_left or r.clip_right):
-            if r.clip_left:
-                cs = max(region.start, s - r.clip_left)
-                if e - s and cs < s:
-                    ax.add_patch(
-                        mpatches.Rectangle(
-                            (cs, row - row_half * 0.3),
-                            s - cs,
-                            row_half * 0.6,
-                            facecolor=soft_clip_color,
-                            edgecolor="none",
-                            alpha=0.8,
-                            zorder=1,
-                        )
-                    )
-            if r.clip_right:
-                ce = min(region.end, e + r.clip_right)
-                if ce > e:
-                    ax.add_patch(
-                        mpatches.Rectangle(
-                            (e, row - row_half * 0.3),
-                            ce - e,
-                            row_half * 0.6,
-                            facecolor=soft_clip_color,
-                            edgecolor="none",
-                            alpha=0.8,
-                            zorder=1,
-                        )
-                    )
+    # Adaptive font sizing: keep base letters legible and prevent vertical
+    # overlap when many read rows are packed into a track.
+    eff_base_fs = _fs(base_fontsize)
+    if n_used > 0 and (show_all_bases or show_letters):
+        try:
+            bbox_in = ax.get_position()
+            ax_h_pts = bbox_in.height * ax.figure.get_figheight() * 72.0
+            ax_w_pts = bbox_in.width * ax.figure.get_figwidth() * 72.0
+            row_h_pts = ax_h_pts / max(n_used, 1)
+            col_w_pts = ax_w_pts / max(region.length, 1)
+            if show_all_bases:
+                max_fs = min(row_h_pts * 0.78, col_w_pts * 1.15)
+                eff_base_fs = max(3.5, min(eff_base_fs, max_fs))
+            else:
+                # For sparse mismatches, clamp primarily by row height
+                eff_base_fs = max(4.5, min(eff_base_fs, row_h_pts * 0.85))
+        except Exception:
+            pass
 
-        # Read body (hairline white edge keeps adjacent rows crisp). Spliced
-        # reads are drawn as their exon blocks, with a thin line across the
-        # intron so the junction is visible (IGV style).
-        blocks = _read_exon_blocks(r, s, e)
-        for bs, be in blocks:
-            ax.add_patch(
-                mpatches.Rectangle(
-                    (bs, row - row_half),
-                    be - bs,
-                    2 * row_half,
-                    facecolor=body_color,
-                    edgecolor="white",
-                    linewidth=0.25,
-                    alpha=body_alpha,
-                    zorder=2,
-                )
-            )
-        # thin connector across each intron so a spliced read stays one unit
-        if len(blocks) > 1:
-            for (bs, be), (ns, ne) in zip(blocks, blocks[1:]):
-                ax.plot(
-                    [be, ns], [row, row],
-                    color=body_color, lw=0.9, alpha=min(1.0, body_alpha) * 0.9,
-                    zorder=2,
-                )
+    body_patches: List[mpatches.Rectangle] = []
+    body_facecolors: List = []
+    clip_patches: List[mpatches.Rectangle] = []
+    highlight_patches: List[mpatches.Rectangle] = []
+    intron_segs: List[List[Tuple[float, float]]] = []
+    intron_colors: List = []
+    del_segs: List[List[Tuple[float, float]]] = []
 
-        # Highlight outline for user-selected reads.
-        if highlight and r.name in highlight:
-            for bs, be in blocks:
-                ax.add_patch(
-                    mpatches.Rectangle(
-                        (bs, row - row_half),
-                        be - bs,
-                        2 * row_half,
-                        facecolor="none",
-                        edgecolor=highlight_color,
-                        lw=1.8,
-                        zorder=5,
-                    )
-                )
-
-        # Deletions: connecting red line within the read.
-        for ds, de in r.deletions:
-            ds = max(ds, s)
-            de = min(de, e)
-            if de - ds < 1:
+    try:
+        for idx, r in enumerate(reads):
+            row = mapping.get(idx)
+            if row is None:
                 continue
-            ax.plot([ds, de], [row, row], color=deletion_color, lw=2.0, zorder=3)
-            if show_deletion_text:
-                ax.text(
-                    (ds + de) / 2.0,
-                    row + row_half + 0.12,
-                    f"{de - ds}bp",
-                    ha="center",
-                    va="bottom",
-                    fontsize=_fs(max(5, base_fontsize - 1.5)),
-                    color=deletion_color,
-                    zorder=6,
-                )
+            s, e = clipped[idx]
+            if e - s < 1:
+                continue
 
-        # Insertions: '+' (optionally with the inserted-base count).
-        for ipos, ibases in r.insertions.items():
-            if s <= ipos < e and show_letters:
-                txt = f"+{len(ibases)}" if show_insertion_text else "+"
-                ax.text(
-                    ipos + 0.5,
-                    row,
-                    txt,
-                    ha="center",
-                    va="center",
-                    fontsize=_fs(base_fontsize),
-                    color=insertion_color,
-                    weight="bold",
-                    zorder=6,
-                )
+            body_color = color_fn(idx, r)
 
-        # Base-level "show all bases" view: render every aligned base as a
-        # letter and leave '−' for deletions, so the reads read like a
-        # multiple sequence alignment against the reference row below.
-        if show_all_bases:
-            del_pos = {
-                p
-                for (da, db) in r.deletions
-                for p in range(max(da, s), min(db, e))
-            }
-            for p in range(s, e):
-                if p in del_pos:
-                    ax.text(
-                        p + 0.5,
-                        row,
-                        "−",
-                        ha="center",
-                        va="center",
-                        fontsize=_fs(base_fontsize),
-                        color="#9aa5b1",
-                        zorder=6,
-                    )
-                elif p in r.bases:
-                    base = r.bases[p]
-                    is_mismatch = p in r.mismatches
-                    if is_mismatch:
-                        letter_color = _mismatch_letter_color(
-                            region.chrom, p, base, base_colors, reference, mismatch_colors
+            # Soft-clipped ends (thin lighter bars just outside the aligned span).
+            if show_soft_clips and (r.clip_left or r.clip_right):
+                if r.clip_left:
+                    cs = max(region.start, s - r.clip_left)
+                    if cs < s:
+                        clip_patches.append(
+                            mpatches.Rectangle(
+                                (cs, row - row_half * 0.3),
+                                s - cs,
+                                row_half * 0.6,
+                            )
                         )
-                        weight = "bold"
-                    else:
-                        # matching bases recede so mismatches pop
-                        letter_color = mcolors.to_rgba("#aeb8c4", 0.8)
-                        weight = "normal"
+                if r.clip_right:
+                    ce = min(region.end, e + r.clip_right)
+                    if ce > e:
+                        clip_patches.append(
+                            mpatches.Rectangle(
+                                (e, row - row_half * 0.3),
+                                ce - e,
+                                row_half * 0.6,
+                            )
+                        )
+
+            # Read body (hairline white edge keeps adjacent rows crisp). Spliced
+            # reads are drawn as their exon blocks, with a thin line across the
+            # intron so the junction is visible (IGV style).
+            blocks = _read_exon_blocks(r, s, e)
+            for bs, be in blocks:
+                body_patches.append(
+                    mpatches.Rectangle((bs, row - row_half), be - bs, 2 * row_half)
+                )
+                body_facecolors.append(body_color)
+
+            # thin connector across each intron so a spliced read stays one unit
+            if len(blocks) > 1:
+                for (_bs, be), (ns, _ne) in zip(blocks, blocks[1:]):
+                    intron_segs.append([(be, row), (ns, row)])
+                    intron_colors.append(body_color)
+
+            # Highlight outline for user-selected reads.
+            if highlight and r.name in highlight:
+                for bs, be in blocks:
+                    highlight_patches.append(
+                        mpatches.Rectangle((bs, row - row_half), be - bs, 2 * row_half)
+                    )
+
+            # Deletions: connecting red line within the read.
+            for ds, de in r.deletions:
+                ds = max(ds, s)
+                de = min(de, e)
+                if de - ds < 1:
+                    continue
+                del_segs.append([(ds, row), (de, row)])
+                if show_deletion_text:
                     ax.text(
-                        p + 0.5,
-                        row,
-                        base,
+                        (ds + de) / 2.0,
+                        row + row_half + 0.12,
+                        f"{de - ds}bp",
                         ha="center",
-                        va="center",
-                        fontsize=_fs(base_fontsize),
-                        color=letter_color,
-                        weight=weight,
+                        va="bottom",
+                        fontsize=max(4.5, eff_base_fs - 1.5),
+                        color=deletion_color,
                         zorder=6,
                     )
-        elif show_letters:
-            # Mismatch-only view: coloured letters at positions differing from
-            # the reference.
-            for pos, base in sorted(r.mismatches.items()):
-                if s <= pos < e:
+
+            # Insertions: '+' (optionally with the inserted-base count).
+            for ipos, ibases in r.insertions.items():
+                if s <= ipos < e and show_letters:
+                    txt = f"+{len(ibases)}" if show_insertion_text else "+"
                     ax.text(
-                        pos + 0.5,
+                        ipos + 0.5,
                         row,
-                        base,
+                        txt,
                         ha="center",
                         va="center",
-                        fontsize=_fs(base_fontsize),
-                        color=_mismatch_letter_color(
-                            region.chrom, pos, base, base_colors, reference, mismatch_colors
-                        ),
+                        fontsize=eff_base_fs,
+                        color=insertion_color,
                         weight="bold",
                         zorder=6,
                     )
+
+            # Base-level "show all bases" view: render every aligned base as a
+            # letter and leave '−' for deletions, so the reads read like a
+            # multiple sequence alignment against the reference row below.
+            if show_all_bases:
+                del_pos = {
+                    p
+                    for (da, db) in r.deletions
+                    for p in range(max(da, s), min(db, e))
+                }
+                for p in range(s, e):
+                    if p in del_pos:
+                        ax.text(
+                            p + 0.5,
+                            row,
+                            "−",
+                            ha="center",
+                            va="center",
+                            fontsize=eff_base_fs,
+                            color="#9aa5b1",
+                            zorder=6,
+                        )
+                    elif p in r.bases:
+                        base = r.bases[p]
+                        is_mismatch = p in r.mismatches
+                        if is_mismatch:
+                            letter_color = _mismatch_letter_color(
+                                region.chrom, p, base, base_colors, ref_obj, mismatch_colors
+                            )
+                            weight = "bold"
+                        else:
+                            # matching bases recede so mismatches pop
+                            letter_color = mcolors.to_rgba("#aeb8c4", 0.8)
+                            weight = "normal"
+                        ax.text(
+                            p + 0.5,
+                            row,
+                            base,
+                            ha="center",
+                            va="center",
+                            fontsize=eff_base_fs,
+                            color=letter_color,
+                            weight=weight,
+                            zorder=6,
+                        )
+            elif show_letters:
+                # Mismatch-only view: coloured letters at positions differing from
+                # the reference.
+                for pos, base in sorted(r.mismatches.items()):
+                    if s <= pos < e:
+                        ax.text(
+                            pos + 0.5,
+                            row,
+                            base,
+                            ha="center",
+                            va="center",
+                            fontsize=eff_base_fs,
+                            color=_mismatch_letter_color(
+                                region.chrom, pos, base, base_colors, ref_obj, mismatch_colors
+                            ),
+                            weight="bold",
+                            zorder=6,
+                        )
+    finally:
+        if owned_ref and ref_obj is not None:
+            ref_obj.close()
+
+    # Batch-add geometry collections for fast rendering even with deep pileups.
+    if clip_patches:
+        ax.add_collection(
+            mcollections.PatchCollection(
+                clip_patches,
+                facecolor=soft_clip_color,
+                edgecolor="none",
+                alpha=0.8,
+                zorder=1,
+            )
+        )
+    if body_patches:
+        ax.add_collection(
+            mcollections.PatchCollection(
+                body_patches,
+                facecolors=body_facecolors,
+                edgecolor="white",
+                linewidth=0.25,
+                alpha=body_alpha,
+                zorder=2,
+            )
+        )
+    if intron_segs:
+        ax.add_collection(
+            mcollections.LineCollection(
+                intron_segs,
+                colors=intron_colors,
+                linewidths=0.9,
+                alpha=min(1.0, body_alpha) * 0.9,
+                zorder=2,
+            )
+        )
+    if del_segs:
+        ax.add_collection(
+            mcollections.LineCollection(
+                del_segs,
+                colors=deletion_color,
+                linewidths=2.0,
+                zorder=3,
+            )
+        )
+    if highlight_patches:
+        ax.add_collection(
+            mcollections.PatchCollection(
+                highlight_patches,
+                facecolor="none",
+                edgecolor=highlight_color,
+                linewidth=1.8,
+                zorder=5,
+            )
+        )
 
     # ---- mate-pair links -------------------------------------------------
     if link_mates:
         by_name: Dict[str, List[int]] = {}
         for idx, r in enumerate(reads):
             by_name.setdefault(r.name, []).append(idx)
-        done = set()
+        mate_segs: List[List[Tuple[float, float]]] = []
+        left_fwd_x, left_fwd_y, left_rev_x, left_rev_y = [], [], [], []
+        right_fwd_x, right_fwd_y, right_rev_x, right_rev_y = [], [], [], []
         for name, idxs in by_name.items():
             if len(idxs) < 2:
                 continue
             idxs = [i for i in idxs if i in mapping]
             if len(idxs) < 2:
                 continue
-            # connect the two reads' nearest ends
             i1, i2 = idxs[0], idxs[1]
             r1, r2 = reads[i1], reads[i2]
             row1, row2 = mapping[i1], mapping[i2]
             s1, e1 = clipped[i1]
             s2, e2 = clipped[i2]
-            if (name,) in done:
-                continue
-            done.add((name,))
-            # connect the two mates, with small orientation arrowheads so each
-            # fragment reads as a joined pair (IGV "view as pairs")
             if e1 < e2:
                 xl, yl, left_r, right_r = e1, row1, r1, r2
                 xr, yr = s2, row2
             else:
                 xl, yl, left_r, right_r = e2, row2, r2, r1
                 xr, yr = s1, row1
-            ax.plot([xl, xr], [yl, yr], color=mate_color, lw=1.0, alpha=0.85, zorder=1)
-            lm = ">" if not left_r.is_reverse else "<"
-            rm = "<" if not right_r.is_reverse else ">"
-            ax.plot([xl], [yl], marker=lm, ms=4.5, color=mate_color, zorder=2)
-            ax.plot([xr], [yr], marker=rm, ms=4.5, color=mate_color, zorder=2)
+            mate_segs.append([(xl, yl), (xr, yr)])
+            if not left_r.is_reverse:
+                left_fwd_x.append(xl)
+                left_fwd_y.append(yl)
+            else:
+                left_rev_x.append(xl)
+                left_rev_y.append(yl)
+            if not right_r.is_reverse:
+                right_fwd_x.append(xr)
+                right_fwd_y.append(yr)
+            else:
+                right_rev_x.append(xr)
+                right_rev_y.append(yr)
+        if mate_segs:
+            ax.add_collection(
+                mcollections.LineCollection(
+                    mate_segs, colors=mate_color, linewidths=1.0, alpha=0.85, zorder=1
+                )
+            )
+            ms = max(2.5, min(4.5, eff_base_fs * 0.45))
+            if left_fwd_x:
+                ax.plot(left_fwd_x, left_fwd_y, ls="none", marker=">", ms=ms, color=mate_color, zorder=2)
+            if left_rev_x:
+                ax.plot(left_rev_x, left_rev_y, ls="none", marker="<", ms=ms, color=mate_color, zorder=2)
+            if right_fwd_x:
+                ax.plot(right_fwd_x, right_fwd_y, ls="none", marker="<", ms=ms, color=mate_color, zorder=2)
+            if right_rev_x:
+                ax.plot(right_rev_x, right_rev_y, ls="none", marker=">", ms=ms, color=mate_color, zorder=2)
 
-    n_used = len(used_rows) if used_rows else 0
     if n_used:
         ax.set_ylim(n_used - 0.5, -0.5)  # row 0 on top
     else:
         ax.set_ylim(-0.5, 0.5)
 
+    # Subtle group dividers and inline group pills when reads are clustered.
+    if group_by != "none" and group_keys is not None and n_used > 0:
+        group_rows: Dict[object, List[int]] = {}
+        for idx, r in enumerate(reads):
+            row = mapping.get(idx)
+            if row is None:
+                continue
+            s, e = clipped[idx]
+            if e - s < 1:
+                continue
+            group_rows.setdefault(group_keys[idx], []).append(row)
+        spans = sorted(
+            ((min(rs), max(rs), g) for g, rs in group_rows.items() if rs),
+            key=lambda item: item[0],
+        )
+        trans_y = ax.get_yaxis_transform()
+        for gi, (rmin, rmax, glabel) in enumerate(spans):
+            if gi > 0:
+                ax.axhline(
+                    rmin - 0.5,
+                    color=GROUP_DIVIDER,
+                    ls=(0, (3, 2)),
+                    lw=0.8,
+                    alpha=0.9,
+                    zorder=4,
+                )
+            if len(spans) > 1 and (rmax - rmin + 1) >= 2 and not show_all_bases:
+                disp = "unassigned" if glabel == "__none__" else str(glabel)
+                ax.text(
+                    0.006,
+                    rmin + 0.15,
+                    disp,
+                    transform=trans_y,
+                    ha="left",
+                    va="top",
+                    fontsize=_fs(7.2),
+                    color=TEXT_SOFT,
+                    bbox=dict(
+                        boxstyle="round,pad=0.12,rounding_size=0.25",
+                        facecolor="white",
+                        edgecolor=SPINE,
+                        linewidth=0.5,
+                        alpha=0.85,
+                    ),
+                    zorder=7,
+                )
+
     ax.set_yticks([])
-    _tlabel(ax, f"{n_used} reads")
+    _tlabel(ax, f"{n_drawn} reads")
     return n_used
 
 
@@ -949,23 +1152,22 @@ def draw_coverage_track(
     pile'). ``ymax`` fixes the top of the y-axis (None = autoscale to the max
     depth). Returns the max depth (for shared y-axis auto-scaling)."""
     n = region.length
-    x = np.arange(region.start, region.end, dtype=float)
+    x = np.arange(region.start, region.end, dtype=float) + 0.5
 
     # soft vertical gradient under the stepped depth profile
     if n:
         _gradient_area(ax, x, depths.astype(float), fill_color, zorder=1)
-    # crisp stepped bounding line on top
-    ax.step(x, depths, where="mid", color=fill_color, lw=1.0, zorder=2)
-    if ymax is None:
-        ymax = float(depths.max()) if n else 1.0
-    ax.set_ylim(0, max(ymax, 1e-9))
+        edges = np.arange(region.start, region.end + 1, dtype=float)
+        ax.step(edges, np.append(depths, depths[-1]), where="post", color=fill_color, lw=1.0, zorder=2)
+    max_val = float(depths.max()) if n else 0.0
+    top = float(ymax) if ymax is not None else max(max_val, 1.0)
+    ax.set_ylim(0, max(top, 1e-9))
 
     if mismatch_counts is not None and mismatch_counts.any():
         pos = np.nonzero(mismatch_counts)[0]
-        # stagger variant ticks so they are visible above the depth line
         heights = mismatch_counts[pos]
         ax.vlines(
-            x[pos] + 0.5,
+            x[pos],
             [0] * len(pos),
             heights,
             color=mismatch_color,
@@ -974,8 +1176,9 @@ def draw_coverage_track(
         )
 
     ax.set_yticks([])
+    _range_badge(ax, 0.0, top)
     _tlabel(ax, ylabel)
-    return float(depths.max()) if n else 0.0
+    return max_val
 
 
 def draw_sequence_track(
@@ -1055,6 +1258,8 @@ def draw_sashimi_track(
     """
     items = []
     for (s, e), cnt in sorted(counts.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        if cnt < min_counts:
+            continue
         s = max(s, region.start)
         e = min(e, region.end)
         if e - s >= 1:
@@ -1265,25 +1470,30 @@ def draw_base_mod_track(
     if not mods:
         ax.axis("off")
         return
+    ax.axhline(0.0, color=SPINE, lw=0.7, zorder=1)
     for pos, vals in sorted(mods.items()):
         if not region.overlaps(pos, pos + 1):
             continue
         strand, label, color = vals
-        marker = "^" if strand >= 0 else "v"
-        ax.scatter([pos + 0.5], [0], marker=marker, c=[color], s=marker_size, zorder=4)
+        is_fwd = strand >= 0
+        marker = "^" if is_fwd else "v"
+        ymark = 0.22 if is_fwd else -0.22
+        ytext = 0.50 if is_fwd else -0.50
+        ax.scatter([pos + 0.5], [ymark], marker=marker, c=[color], s=marker_size * 0.72, zorder=4)
         ax.text(
             pos + 0.5,
-            0.6 if strand >= 0 else -0.2,
+            ytext,
             label,
             ha="center",
-            va="bottom" if strand >= 0 else "top",
-            fontsize=_fs(label_fontsize),
+            va="bottom" if is_fwd else "top",
+            fontsize=_fs(max(8.0, label_fontsize - 1.0)),
             color=color,
             weight="bold",
+            path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground="white")],
             zorder=5,
         )
     ax.set_xlim(region.start, region.end)
-    ax.set_ylim(-0.5, 1.1)
+    ax.set_ylim(-1.18, 1.18)
     ax.set_yticks([])
     _tlabel(ax, "bases")
 
@@ -1305,11 +1515,13 @@ def draw_sites(
     ax = axes[0]
     renderer = ax.figure.canvas.get_renderer()
     x0, x1 = ax.get_xlim()
-    axwidth_pts = ax.get_window_extent(renderer).width
+    ax_bbox = ax.get_window_extent(renderer)
+    axwidth_pts = max(float(ax_bbox.width), 1.0)
+    axheight_pts = max(float(ax_bbox.height), 1.0)
 
     # measured width in data units + a padded margin so close sites do not
     # get packed onto the same label row
-    pad_pts = label_fontsize * 0.5
+    pad_pts = label_fontsize * 0.6
 
     def label_width_data(label: str) -> float:
         t = ax.text(0, 0, label, fontsize=_fs(label_fontsize))
@@ -1317,9 +1529,11 @@ def draw_sites(
         t.remove()
         return w_pts * (x1 - x0) / axwidth_pts
 
-    y_top = ax.get_ylim()[1]
-    y_bottom = ax.get_ylim()[0]
-    y_step = max(0.6, (y_top - y_bottom) / 6)
+    # Position labels in axes-fraction y above the top track so inverted axes
+    # (e.g. reads) or tiny/huge y-scales never misplace site annotations.
+    trans = ax.get_xaxis_transform()
+    line_step_ax = (_fs(label_fontsize) * 1.45) / axheight_pts
+    base_y_ax = 1.0 + max(0.06, (_fs(label_fontsize) * 0.5) / axheight_pts)
 
     # level -> rightmost occupied data x on that label row
     row_rights: List[float] = []
@@ -1342,18 +1556,30 @@ def draw_sites(
         else:
             row_rights[level] = max(row_rights[level], cx + half)
 
-        y = y_top + 0.6 * y_step - level * y_step
+        y = base_y_ax + level * line_step_ax
         for a in axes:
             a.axvline(cx, color=color, ls=(0, (2, 2)), lw=0.9, zorder=0, alpha=0.55)
-        ax.plot(cx, y, marker="o", ms=3.2, color=color, zorder=8, alpha=0.9)
-        ax.text(
+        ax.plot(
             cx,
             y,
+            marker="o",
+            ms=3.0,
+            color=color,
+            transform=trans,
+            clip_on=False,
+            zorder=8,
+            alpha=0.9,
+        )
+        ax.text(
+            cx,
+            y + line_step_ax * 0.15,
             label,
             ha="center",
             va="bottom",
             fontsize=_fs(label_fontsize),
             color=label_color,
+            transform=trans,
+            clip_on=False,
             path_effects=[mpatheffects.withStroke(linewidth=2.2, foreground="white")],
             zorder=7,
         )

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 436 112" width="436" height="112" role="img" aria-label="igvplot logo">
+  <defs>
+    <linearGradient id="covGradDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#60a5fa" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="bgCardDark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Emblem card (dark mode) -->
+  <rect x="6" y="8" width="96" height="96" rx="20" fill="url(#bgCardDark)" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Subtle vertical locus guideline -->
+  <line x1="54" y1="16" x2="54" y2="96" stroke="#64748b" stroke-width="1" stroke-dasharray="2.5 2.5" opacity="0.7"/>
+  <circle cx="54" cy="18" r="2.2" fill="#f87171"/>
+
+  <!-- Sashimi splice-junction arc -->
+  <path d="M 24 41 C 24 18, 84 18, 84 41" fill="none" stroke="#f87171" stroke-width="3.0" stroke-linecap="round"/>
+
+  <!-- Stepped coverage profile -->
+  <path d="M 18 58 L 18 49 L 30 49 L 30 44 L 44 44 L 44 39 L 62 39 L 62 45 L 76 45 L 76 51 L 90 51 L 90 58 Z"
+        fill="url(#covGradDark)"/>
+  <path d="M 18 49 L 30 49 L 30 44 L 44 44 L 44 39 L 62 39 L 62 45 L 76 45 L 76 51 L 90 51"
+        fill="none" stroke="#60a5fa" stroke-width="1.6" stroke-linejoin="round"/>
+  <!-- Variant pileup tick -->
+  <line x1="54" y1="45" x2="54" y2="58" stroke="#f87171" stroke-width="2.2" stroke-linecap="round"/>
+
+  <!-- Stacked IGV read bars -->
+  <rect x="18" y="64" width="32" height="7" rx="2" fill="#93c5fd"/>
+  <line x1="50" y1="67.5" x2="62" y2="67.5" stroke="#64748b" stroke-width="1.3"/>
+  <rect x="62" y="64" width="28" height="7" rx="2" fill="#475569"/>
+  <rect x="33" y="64" width="4" height="7" rx="1" fill="#2dd4bf"/>
+
+  <rect x="24" y="75" width="58" height="7" rx="2" fill="#475569"/>
+  <rect x="52" y="75" width="4.5" height="7" rx="1" fill="#f87171"/>
+  <rect x="68" y="75" width="4" height="7" rx="1" fill="#fbbf24"/>
+
+  <!-- Gene feature arrow -->
+  <path d="M 18 87 H 82 L 90 91 L 82 95 H 18 Z" fill="#fb923c"/>
+
+  <!-- Wordmark (light ink for dark backgrounds) -->
+  <text x="122" y="66"
+        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
+        font-size="48" font-weight="700" letter-spacing="-1.2" fill="#f1f5f9">igv<tspan fill="#60a5fa">plot</tspan></text>
+
+  <!-- Subtle tagline -->
+  <text x="124" y="89"
+        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
+        font-size="13.5" font-weight="500" letter-spacing="0.2" fill="#94a3b8">Publication-grade IGV tracks in matplotlib</text>
+</svg>

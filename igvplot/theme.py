@@ -78,6 +78,18 @@ CATEGORICAL = [
     "#7f8c8d",  # grey
 ]
 
+# Harmonised pair-orientation palette (replaces harsh default tableau hues).
+PAIR_ORIENTATION_COLORS = {
+    "FF": "#3b76b0",
+    "FR": "#d94f57",
+    "RF": "#e08e36",
+    "RR": "#846bb5",
+    "unpaired": "#b0b8c4",
+}
+
+# Subtle divider line between read groups when group_by != "none".
+GROUP_DIVIDER = "#cbd5e1"
+
 # Default feature-type colours for the gene/feature track (dna_features_viewer).
 # Keys are lowercased feature types.
 FEATURE_COLORS = {
