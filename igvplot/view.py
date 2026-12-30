@@ -69,10 +69,14 @@ from .theme import (
 )
 from .tracks import (
     draw_base_composition_track,
+    draw_cnv_track,
+    draw_conservation_track,
+    draw_domains_track,
     draw_heatmap_track,
     draw_ideogram_track,
     draw_lollipop_track,
     draw_manhattan_track,
+    draw_methylation_track,
     draw_transcripts_track,
 )
 
@@ -188,6 +192,7 @@ class GenomeView:
         panel_label: Optional[str] = None,
         track_spacing: float = 0.08,
         show_grid: bool = False,
+        show_coord_header: bool = False,
     ):
         self.region = Region.from_any(region)
         self.figsize = figsize
@@ -196,6 +201,7 @@ class GenomeView:
         self.panel_label = panel_label
         self.track_spacing = float(track_spacing)
         self.show_grid = bool(show_grid)
+        self.show_coord_header = bool(show_coord_header)
         self.tracks: List[Track] = []
         self.sites: Dict[int, str] = {}
         self._site_colors: Dict[int, str] = {}
@@ -646,6 +652,159 @@ class GenomeView:
             )
 
         self.tracks.append(Track(weight=weight, kind="transcripts", draw=_draw))
+        return self
+
+    def add_methylation(
+        self,
+        positions=None,
+        beta=None,
+        coverage=None,
+        series=None,
+        smooth: bool = True,
+        bandwidth: Optional[float] = None,
+        show_points: bool = True,
+        fill_under: bool = True,
+        color: Optional[str] = None,
+        label: Optional[str] = None,
+        ylabel: str = "methylation",
+        weight: float = 1.5,
+    ) -> "GenomeView":
+        """Add a WGBS / EM-seq / Nanopore methylation beta-value track.
+
+        Pass either single-sample ``positions`` + ``beta`` (plus optional
+        ``coverage``) or multi-sample ``series=[{"positions": ..., "beta": ...,
+        "coverage": ..., "label": ..., "color": ...}, ...]``.
+        """
+        if series is None:
+            if positions is None or beta is None:
+                raise ValueError("add_methylation needs (positions, beta) or series")
+            series_list = [
+                {
+                    "positions": positions,
+                    "beta": beta,
+                    "coverage": coverage,
+                    "label": label,
+                    "color": color,
+                }
+            ]
+        else:
+            series_list = list(series)
+
+        def _draw(ax, region):
+            draw_methylation_track(
+                ax,
+                series_list,
+                region=region,
+                smooth=smooth,
+                bandwidth=bandwidth,
+                show_points=show_points,
+                fill_under=fill_under,
+                ylabel=ylabel,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="methylation", draw=_draw))
+        return self
+
+    def add_cnv(
+        self,
+        segments,
+        bin_positions=None,
+        bin_values=None,
+        gain_threshold: float = 0.25,
+        loss_threshold: float = -0.25,
+        gain_color: str = "#e5484d",
+        loss_color: str = "#3b82f6",
+        neutral_color: str = "#64748b",
+        ylabel: str = "log2(CN)",
+        ylim: Optional[Tuple[float, float]] = None,
+        weight: float = 1.4,
+    ) -> "GenomeView":
+        """Add a copy-number variation (CNV) log2-ratio & segmented-call track.
+
+        ``segments`` is a sequence of ``(start, end, log2_ratio)`` tuples.
+        Optional ``bin_positions`` / ``bin_values`` draw underlying bin dots.
+        """
+        def _draw(ax, region):
+            draw_cnv_track(
+                ax,
+                segments,
+                region=region,
+                bin_positions=bin_positions,
+                bin_values=bin_values,
+                gain_threshold=gain_threshold,
+                loss_threshold=loss_threshold,
+                gain_color=gain_color,
+                loss_color=loss_color,
+                neutral_color=neutral_color,
+                ylabel=ylabel,
+                ylim=ylim,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="cnv", draw=_draw))
+        return self
+
+    def add_conservation(
+        self,
+        scores,
+        pos_color: str = "#2a9d8f",
+        neg_color: str = "#e07a5f",
+        ylabel: str = "PhyloP",
+        ymax: Optional[float] = None,
+        ymin: Optional[float] = None,
+        weight: float = 1.1,
+    ) -> "GenomeView":
+        """Add a bidirectional evolutionary conservation track (PhyloP / PhastCons).
+
+        ``scores`` is a 1-D array of length ``region.length`` (positive values
+        shaded above zero, negative accelerated values shaded below zero).
+        """
+        if hasattr(scores, "to_numpy"):
+            scores = scores.to_numpy()
+        vals = np.asarray(scores, dtype=float)
+        if vals.ndim != 1 or vals.size != self.region.length:
+            raise ValueError(
+                f"add_conservation expects 1-D array of length {self.region.length}, got {vals.shape}"
+            )
+
+        def _draw(ax, region):
+            draw_conservation_track(
+                ax,
+                vals,
+                region=region,
+                pos_color=pos_color,
+                neg_color=neg_color,
+                ylabel=ylabel,
+                ymax=ymax,
+                ymin=ymin,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="conservation", draw=_draw))
+        return self
+
+    def add_domains(
+        self,
+        domains,
+        ylabel: str = "elements",
+        weight: float = 0.85,
+    ) -> "GenomeView":
+        """Add a protein-domain / cis-regulatory-element capsule track.
+
+        ``domains`` is a sequence of ``(start, end, label[, color])`` tuples or
+        ``{"start", "end", "label", "color"}`` dicts.
+        """
+        def _draw(ax, region):
+            draw_domains_track(
+                ax,
+                domains,
+                region=region,
+                ylabel=ylabel,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="domains", draw=_draw))
         return self
 
     @staticmethod
@@ -1965,6 +2124,19 @@ class GenomeView:
                 weight="bold",
                 color=theme.text,
             )
+        if self.show_coord_header and not any(t.kind == "ideogram" for t in self.tracks):
+            coord_txt = (
+                f"{region.chrom}:{region.start + 1:,}-{region.end:,}  ({_human_bp(region.length)})"
+            )
+            fig.text(
+                0.09,
+                top + 0.014,
+                coord_txt,
+                ha="left",
+                va="bottom",
+                fontsize=_fs(8.8),
+                color=theme.text_soft,
+            )
         return fig
 
     def savefig(self, out_path: str, dpi: Optional[int] = None, **kwargs) -> None:
@@ -1973,6 +2145,29 @@ class GenomeView:
         fig.savefig(out_path, dpi=dpi or self.dpi, bbox_inches="tight", **kwargs)
         plt.close(fig)
         self.close()
+
+    def savefig_all(
+        self,
+        prefix: str,
+        formats: Tuple[str, ...] = ("png", "svg", "pdf"),
+        dpi: Optional[int] = None,
+        **kwargs,
+    ) -> List[str]:
+        """Render once and save to multiple formats (e.g. PNG + editable vector
+        SVG & PDF for manuscript submission). Returns the list of written paths."""
+        fig = self.render()
+        kwargs.setdefault("facecolor", fig.get_facecolor())
+        written: List[str] = []
+        try:
+            for fmt in formats:
+                ext = str(fmt).lstrip(".")
+                path = f"{prefix}.{ext}"
+                fig.savefig(path, dpi=dpi or self.dpi, bbox_inches="tight", **kwargs)
+                written.append(path)
+        finally:
+            plt.close(fig)
+            self.close()
+        return written
 
     def close(self) -> None:
         """Release any :class:`Reference` held open by this view."""

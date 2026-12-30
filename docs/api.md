@@ -90,6 +90,10 @@ Each returns `self` for chaining; call order = top-to-bottom stack order.
 | `add_heatmap(matrix, row_labels=None, cmap="viridis", vmin=None, vmax=None, ylabel="", interpolation="nearest", show_colorbar=True, weight=2.0)` | multi-row `(n_rows, n_bins)` signal heatmap with inset colorbar |
 | `add_base_composition(bam_path=None, counts=None, min_mapq=0, min_base_quality=0, normalize=True, min_depth=1, base_colors=None, ylabel="bases", show_legend=True, weight=1.2)` | stacked per-base A/C/G/T composition bars |
 | `add_transcripts(source, cds_color=None, utr_color=None, intron_color=None, ylabel="isoforms", show_labels=True, weight=1.3)` | GENCODE/IGV multi-isoform models (CDS + half-height UTR + intron arrows; dicts or GTF/GFF3) |
+| `add_methylation(positions=None, beta=None, coverage=None, series=None, smooth=True, bandwidth=None, show_points=True, fill_under=True, ylabel="methylation", weight=1.5)` | single- or multi-sample WGBS/Nanopore CpG beta curves with Gaussian kernel smoothing |
+| `add_cnv(segments, bin_positions=None, bin_values=None, gain_threshold=0.25, loss_threshold=-0.25, ylabel="log2(CN)", ylim=None, weight=1.4)` | CNV log2-ratio bin scatter and coloured gain/loss/neutral segments |
+| `add_conservation(scores, pos_color="#2a9d8f", neg_color="#e07a5f", ylabel="PhyloP", ymax=None, ymin=None, weight=1.1)` | bidirectional evolutionary conservation (conserved > 0 above, accelerated < 0 below) |
+| `add_domains(domains, ylabel="elements", weight=0.85)` | auto-packed protein domain / cis-regulatory element capsules with luminance-aware labels |
 
 ### Hi-C / domains / markers
 | Method | Notes |

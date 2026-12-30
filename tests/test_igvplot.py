@@ -1346,3 +1346,54 @@ def test_empty_region_render_raises():
     gv.add_blank()
     with pytest.raises(ValueError, match="empty region"):
         gv.render()
+
+
+def test_methylation_cnv_conservation_domains_and_savefig_all(tmp_path):
+    import numpy as np
+
+    rng = np.random.default_rng(19)
+    region = Region.from_any("chrTest:6,930-7,200")
+    cpg_pos = np.arange(6935, 7195, 5)
+    beta_norm = np.clip(0.8 - 0.65 * np.exp(-0.5 * ((cpg_pos - 7040) / 30.0) ** 2) + rng.normal(0, 0.05, cpg_pos.size), 0.0, 1.0)
+    beta_tum = np.clip(0.35 + 0.45 * np.exp(-0.5 * ((cpg_pos - 7040) / 35.0) ** 2) + rng.normal(0, 0.05, cpg_pos.size), 0.0, 1.0)
+    cov = rng.integers(10, 60, size=cpg_pos.size)
+
+    phylop = np.sin(np.linspace(0, 4 * np.pi, region.length)) * 3.2
+    bin_pos = np.arange(6935, 7198, 3)
+    bin_val = np.where(bin_pos < 7030, 0.7, np.where(bin_pos < 7110, -0.55, 0.05)) + rng.normal(0, 0.12, bin_pos.size)
+
+    gv = (
+        GenomeView(
+            region=region,
+            show_coord_header=True,
+            show_grid=True,
+            figsize=(12, 9),
+        )
+        .add_cnv(
+            segments=[(6930, 7030, 0.72), (7030, 7110, -0.58), (7110, 7200, 0.02)],
+            bin_positions=bin_pos,
+            bin_values=bin_val,
+        )
+        .add_methylation(
+            series=[
+                {"positions": cpg_pos, "beta": beta_norm, "coverage": cov, "label": "Normal", "color": "#4a7db5"},
+                {"positions": cpg_pos, "beta": beta_tum, "coverage": cov, "label": "Tumor", "color": "#e5484d"},
+            ]
+        )
+        .add_conservation(phylop)
+        .add_domains(
+            [
+                (6940, 7010, "Promoter", "#2a9d8f"),
+                (6990, 7060, "CTCF", "#f39c12"),  # overlaps Promoter -> auto packs to row 2
+                (7070, 7165, "Enhancer", "#8e7cc3"),
+            ]
+        )
+    )
+
+    written = gv.savefig_all(str(tmp_path / "multi"), formats=("png", "svg", "pdf"), dpi=60)
+    assert len(written) == 3
+    for p in written:
+        assert os.path.exists(p) and os.path.getsize(p) > 0
+    # Verify editable vector text in SVG (svg.fonttype = 'none')
+    svg_text = (tmp_path / "multi.svg").read_text(encoding="utf-8", errors="ignore")
+    assert "<text" in svg_text and "Promoter" in svg_text

@@ -4,6 +4,31 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-30
+
+### Added
+- Four additional publication track types (`igvplot/tracks.py` + `GenomeView`):
+  - `.add_methylation(...)` — single- or multi-sample WGBS/EM-seq/Nanopore
+    methylation beta-value track with pure-numpy Gaussian kernel smoothing and
+    coverage-scaled CpG scatter.
+  - `.add_cnv(...)` — copy-number variation log2-ratio bin scatter and coloured
+    gain / loss / neutral segments.
+  - `.add_conservation(...)` — bidirectional evolutionary conservation track
+    (PhyloP / PhastCons positive vs negative shading).
+  - `.add_domains(...)` — auto-packed protein domain / cis-regulatory element
+    (cCRE) capsules with automatic contrast-aware label ink.
+- Editable TrueType vector text export (`svg.fonttype="none"`, `pdf.fonttype=42`,
+  `ps.fonttype=42`) so exported SVG/PDF figures remain fully editable in
+  Illustrator / Inkscape.
+- `GenomeView.savefig_all(prefix, formats=("png", "svg", "pdf"))` one-call
+  multi-format export and `GenomeView(..., show_coord_header=True)` coordinate
+  header option.
+- New `gallery_cancer_epigenome.png` showcase figure.
+
+### Changed
+- Heatmap inset colorbar min/max ticks now use concise `_format_scale_val`
+  formatting.
+
 ## [0.1.2] - 2026-12-30
 
 ### Added
@@ -186,6 +211,7 @@ First public release.
   and the `--insert-length` / `--read-length` CLI modes); the insert-size statistic
   remains available via `igvplot.summary`.
 
+[0.1.3]: https://github.com/y9c/igvplot/releases/tag/v0.1.3
 [0.1.2]: https://github.com/y9c/igvplot/releases/tag/v0.1.2
 [0.1.1]: https://github.com/y9c/igvplot/releases/tag/v0.1.1
 [0.1.0]: https://github.com/y9c/igvplot/releases/tag/v0.1.0

@@ -12,7 +12,7 @@ and :class:`~igvplot.theme.Theme` styling:
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import matplotlib.collections as mcollections
 import matplotlib.colors as mcolors
@@ -20,7 +20,7 @@ import matplotlib.patches as mpatches
 import matplotlib.patheffects as mpatheffects
 import numpy as np
 
-from .plot import _fs, _range_badge, _tlabel
+from .plot import _format_scale_val, _fs, _range_badge, _tlabel
 from .reads import BASE_COLORS
 from .region import Region
 from .theme import Theme, get_theme
@@ -32,6 +32,10 @@ __all__ = [
     "draw_manhattan_track",
     "draw_base_composition_track",
     "draw_transcripts_track",
+    "draw_methylation_track",
+    "draw_cnv_track",
+    "draw_conservation_track",
+    "draw_domains_track",
 ]
 
 
@@ -264,6 +268,7 @@ def draw_heatmap_track(
         cb.outline.set_edgecolor(t.spine)
         cb.outline.set_linewidth(0.5)
         cb.set_ticks([lo, hi])
+        cb.set_ticklabels([_format_scale_val(lo), _format_scale_val(hi)])
         cb.ax.tick_params(labelsize=_fs(7.0), length=2, pad=2, colors=t.text_soft)
 
 
@@ -761,3 +766,325 @@ def draw_transcripts_track(
     ax.set_yticks([])
     _tlabel(ax, ylabel)
     return n_rows
+
+
+# --------------------------------------------------------------------------- #
+# 7. Methylation Beta-Value Track (WGBS / EM-seq / Nanopore, single or multi)
+# --------------------------------------------------------------------------- #
+def _gaussian_smooth(
+    x: np.ndarray,
+    y: np.ndarray,
+    grid: np.ndarray,
+    bandwidth: float,
+    weights: Optional[np.ndarray] = None,
+) -> np.ndarray:
+    """Pure-numpy Gaussian kernel regression (Nadaraya-Watson) smoother."""
+    bw = max(float(bandwidth), 1.0)
+    diff = (grid[:, None] - x[None, :]) / bw
+    k = np.exp(-0.5 * diff * diff)
+    if weights is not None:
+        k = k * np.clip(weights, 1e-6, None)[None, :]
+    denom = k.sum(axis=1)
+    num = (k * y[None, :]).sum(axis=1)
+    return np.divide(num, denom, out=np.full_like(grid, np.nan), where=denom > 1e-9)
+
+
+def draw_methylation_track(
+    ax,
+    series: Sequence[dict],
+    region: Region,
+    smooth: bool = True,
+    bandwidth: Optional[float] = None,
+    show_points: bool = True,
+    fill_under: bool = True,
+    ylabel: str = "methylation",
+    theme: Optional[Theme] = None,
+) -> None:
+    """Draw single- or multi-sample CpG / RNA methylation beta-value tracks.
+
+    ``series`` is a list of dicts:
+    ``{"positions": array, "beta": array, "coverage": optional array,
+       "label": optional str, "color": optional str}``.
+    """
+    t = get_theme(theme)
+    bw = float(bandwidth) if bandwidth is not None else max(region.length * 0.04, 5.0)
+    grid = np.linspace(region.start, region.end, min(max(region.length, 60), 400))
+
+    has_labels = False
+    for si, item in enumerate(series):
+        pos = np.asarray(item["positions"], dtype=float)
+        beta = np.asarray(item["beta"], dtype=float)
+        cov = item.get("coverage")
+        cov_arr = np.asarray(cov, dtype=float) if cov is not None else None
+        col = item.get("color") or t.categorical[si % len(t.categorical)]
+        lab = item.get("label")
+
+        mask = (pos >= region.start) & (pos < region.end) & np.isfinite(beta)
+        px = pos[mask] + 0.5
+        py = np.clip(beta[mask], 0.0, 1.0)
+        pc = cov_arr[mask] if cov_arr is not None else None
+        if px.size == 0:
+            continue
+
+        if show_points:
+            if pc is not None and pc.max() > 0:
+                sizes = 10.0 + 32.0 * (pc / max(float(pc.max()), 1.0))
+            else:
+                sizes = 16.0
+            ax.scatter(
+                px,
+                py,
+                s=sizes,
+                c=[col],
+                alpha=0.35 if smooth else 0.85,
+                edgecolors="none",
+                zorder=2,
+            )
+
+        if smooth and px.size >= 2:
+            ys = _gaussian_smooth(px, py, grid, bandwidth=bw, weights=pc)
+            valid = np.isfinite(ys)
+            if valid.any():
+                ax.plot(
+                    grid[valid],
+                    ys[valid],
+                    color=col,
+                    lw=1.8,
+                    label=lab,
+                    zorder=4,
+                )
+                if fill_under and len(series) == 1:
+                    ax.fill_between(
+                        grid[valid], 0.0, ys[valid], color=col, alpha=0.14, lw=0, zorder=1
+                    )
+                if lab:
+                    has_labels = True
+        elif lab:
+            ax.plot([], [], color=col, lw=1.8, label=lab)
+            has_labels = True
+
+    ax.axhline(0.5, color=t.grid, ls=(0, (3, 3)), lw=0.7, zorder=0)
+    ax.set_xlim(region.start, region.end)
+    ax.set_ylim(-0.04, 1.06)
+    ax.set_yticks([])
+    _range_badge(ax, 0.0, 1.0)
+    _tlabel(ax, ylabel)
+
+    if has_labels and len(series) > 1:
+        leg = ax.legend(
+            loc="upper right",
+            ncol=min(len(series), 4),
+            fontsize=_fs(7.8),
+            frameon=True,
+            facecolor=t.badge_bg,
+            edgecolor=t.spine,
+            framealpha=0.90,
+            handlelength=1.2,
+            columnspacing=0.8,
+        )
+        leg.get_frame().set_linewidth(0.5)
+
+
+# --------------------------------------------------------------------------- #
+# 8. Copy Number Variation (CNV / log2 ratio + segmented calls)
+# --------------------------------------------------------------------------- #
+def draw_cnv_track(
+    ax,
+    segments: Sequence[Tuple[int, int, float]],
+    region: Region,
+    bin_positions: Optional[Sequence[int]] = None,
+    bin_values: Optional[Sequence[float]] = None,
+    gain_threshold: float = 0.25,
+    loss_threshold: float = -0.25,
+    gain_color: str = "#e5484d",
+    loss_color: str = "#3b82f6",
+    neutral_color: str = "#64748b",
+    ylabel: str = "log2(CN)",
+    ylim: Optional[Tuple[float, float]] = None,
+    theme: Optional[Theme] = None,
+) -> None:
+    """Draw a CNV log2-ratio track with optional bin scatter and coloured
+    gain / loss / neutral horizontal segments."""
+    t = get_theme(theme)
+    all_vals: List[float] = [0.0]
+
+    if bin_positions is not None and bin_values is not None:
+        bp = np.asarray(bin_positions, dtype=float)
+        bv = np.asarray(bin_values, dtype=float)
+        mask = (bp >= region.start) & (bp < region.end) & np.isfinite(bv)
+        if mask.any():
+            px, py = bp[mask] + 0.5, bv[mask]
+            cols = [
+                gain_color if v >= gain_threshold else (loss_color if v <= loss_threshold else neutral_color)
+                for v in py
+            ]
+            ax.scatter(px, py, s=11, c=cols, alpha=0.35, edgecolors="none", zorder=2)
+            all_vals.extend([float(py.min()), float(py.max())])
+
+    ax.axhline(0.0, color=t.spine, ls=(0, (3, 2)), lw=0.9, zorder=1)
+
+    for seg in segments:
+        s, e, val = int(seg[0]), int(seg[1]), float(seg[2])
+        cs, ce = max(s, region.start), min(e, region.end)
+        if ce <= cs:
+            continue
+        col = gain_color if val >= gain_threshold else (loss_color if val <= loss_threshold else neutral_color)
+        ax.plot([cs, ce], [val, val], color=col, lw=3.0, solid_capstyle="butt", zorder=4)
+        ax.fill_between([cs, ce], [0.0, 0.0], [val, val], color=col, alpha=0.14, lw=0, zorder=2)
+        all_vals.append(val)
+
+    if ylim is not None:
+        lo, hi = float(ylim[0]), float(ylim[1])
+    else:
+        lim = max(max(abs(v) for v in all_vals), 0.8) * 1.18
+        lo, hi = -lim, lim
+
+    ax.set_xlim(region.start, region.end)
+    ax.set_ylim(lo, hi)
+    ax.set_yticks([])
+    _range_badge(ax, lo, hi)
+    _tlabel(ax, ylabel)
+
+
+# --------------------------------------------------------------------------- #
+# 9. Evolutionary Conservation Track (PhyloP / PhastCons bidirectional)
+# --------------------------------------------------------------------------- #
+def draw_conservation_track(
+    ax,
+    scores: Sequence[float],
+    region: Region,
+    pos_color: str = "#2a9d8f",
+    neg_color: str = "#e07a5f",
+    ylabel: str = "PhyloP",
+    ymax: Optional[float] = None,
+    ymin: Optional[float] = None,
+    theme: Optional[Theme] = None,
+) -> None:
+    """Draw a bidirectional conservation track (conserved > 0 above baseline,
+    accelerated < 0 below baseline)."""
+    t = get_theme(theme)
+    vals = np.asarray(scores, dtype=float)
+    if vals.ndim != 1 or vals.size != region.length:
+        raise ValueError(
+            f"conservation scores must have length {region.length}, got shape {vals.shape}"
+        )
+
+    edges = np.arange(region.start, region.end + 1, dtype=float)
+    if vals.size:
+        pos_v = np.clip(vals, 0.0, None)
+        neg_v = np.clip(vals, None, 0.0)
+        pos_step = np.append(pos_v, pos_v[-1])
+        neg_step = np.append(neg_v, neg_v[-1])
+        ax.fill_between(edges, 0.0, pos_step, step="post", color=pos_color, alpha=0.78, lw=0, zorder=2)
+        ax.fill_between(edges, 0.0, neg_step, step="post", color=neg_color, alpha=0.78, lw=0, zorder=2)
+
+    ax.axhline(0.0, color=t.spine, lw=0.8, zorder=3)
+    lo = float(ymin) if ymin is not None else min(float(np.nanmin(vals)) if vals.size else -1.0, 0.0)
+    hi = float(ymax) if ymax is not None else max(float(np.nanmax(vals)) if vals.size else 1.0, 0.5)
+    if hi <= lo:
+        hi = lo + 1.0
+    pad = (hi - lo) * 0.08
+    ax.set_xlim(region.start, region.end)
+    ax.set_ylim(lo - pad if lo < 0 else 0.0, hi + pad)
+    ax.set_yticks([])
+    _range_badge(ax, lo, hi)
+    _tlabel(ax, ylabel)
+
+
+# --------------------------------------------------------------------------- #
+# 10. Protein Domains / Cis-Regulatory Elements Track (capsule blocks)
+# --------------------------------------------------------------------------- #
+def draw_domains_track(
+    ax,
+    domains: Sequence[Union[Tuple, dict]],
+    region: Region,
+    ylabel: str = "elements",
+    theme: Optional[Theme] = None,
+) -> int:
+    """Draw rounded domain / cis-regulatory element capsules on a backbone line.
+
+    Each item in ``domains`` is either ``(start, end, label[, color])`` or a
+    dict ``{"start", "end", "label", "color": optional}``. Overlapping elements
+    pack automatically onto separate rows.
+    """
+    t = get_theme(theme)
+    parsed = []
+    for i, item in enumerate(domains):
+        if isinstance(item, dict):
+            s, e = int(item["start"]), int(item["end"])
+            lab = str(item.get("label", ""))
+            col = item.get("color") or t.categorical[i % len(t.categorical)]
+        else:
+            s, e = int(item[0]), int(item[1])
+            lab = str(item[2]) if len(item) > 2 else ""
+            col = str(item[3]) if len(item) > 3 and item[3] else t.categorical[i % len(t.categorical)]
+        cs, ce = max(s, region.start), min(e, region.end)
+        if ce > cs:
+            parsed.append((cs, ce, lab, col))
+
+    if not parsed:
+        ax.set_xlim(region.start, region.end)
+        ax.set_ylim(-0.5, 0.5)
+        ax.set_yticks([])
+        _tlabel(ax, ylabel)
+        return 0
+
+    # Greedy interval packing so overlapping domains never collide
+    parsed.sort(key=lambda x: (x[0], -(x[1] - x[0])))
+    row_ends: List[int] = []
+    placed = []
+    for cs, ce, lab, col in parsed:
+        assigned = None
+        for ri, rend in enumerate(row_ends):
+            if rend <= cs:
+                row_ends[ri] = ce
+                assigned = ri
+                break
+        if assigned is None:
+            assigned = len(row_ends)
+            row_ends.append(ce)
+        placed.append((assigned, cs, ce, lab, col))
+
+    n_rows = len(row_ends)
+    for r in range(n_rows):
+        ax.axhline(r, color=t.spine, lw=1.0, zorder=1)
+
+    half_h = 0.30
+    for row, cs, ce, lab, col in placed:
+        box = mpatches.FancyBboxPatch(
+            (cs, row - half_h),
+            ce - cs,
+            2 * half_h,
+            boxstyle="round,pad=0,rounding_size=0.08",
+            mutation_aspect=0.15,
+            facecolor=col,
+            edgecolor=t.facecolor,
+            linewidth=0.7,
+            alpha=0.92,
+            zorder=3,
+        )
+        ax.add_patch(box)
+        if lab:
+            # Choose crisp light or dark ink based on capsule luminance
+            r_c, g_c, b_c = mcolors.to_rgb(col)
+            lum = 0.299 * r_c + 0.587 * g_c + 0.114 * b_c
+            ink = "#ffffff" if lum < 0.62 else "#1e293b"
+            ax.text(
+                (cs + ce) / 2.0,
+                row,
+                lab,
+                ha="center",
+                va="center",
+                fontsize=_fs(8.0),
+                color=ink,
+                weight="bold",
+                zorder=5,
+                clip_on=True,
+            )
+
+    ax.set_xlim(region.start, region.end)
+    ax.set_ylim(n_rows - 0.5, -0.5)
+    ax.set_yticks([])
+    _tlabel(ax, ylabel)
+    return n_rows
+

@@ -297,6 +297,10 @@ def apply_theme(theme: Optional[Union[str, Theme]] = None) -> Theme:
             "axes.spines.top": False,
             "axes.spines.right": False,
             "legend.frameon": False,
+            # Keep text editable as true vector text in Illustrator / Inkscape
+            "svg.fonttype": "none",
+            "pdf.fonttype": 42,
+            "ps.fonttype": 42,
         }
     )
     return t

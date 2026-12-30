@@ -465,6 +465,94 @@ def theme_dark():
     save(gv, "gallery_theme_dark.png", dpi=130)
 
 
+def cancer_epigenome():
+    """Showcase methylation (Tumor vs Normal), CNV log2 segments, PhyloP
+    bidirectional conservation, and cis-regulatory element capsules."""
+    rng = np.random.default_rng(23)
+    region = Region.from_any(HERO_REGION)
+    cpg_pos = np.arange(6934, 7198, 4)
+    beta_norm = np.clip(
+        0.84 - 0.72 * np.exp(-0.5 * ((cpg_pos - 7015) / 26.0) ** 2)
+        + rng.normal(0, 0.045, cpg_pos.size),
+        0.02, 0.98,
+    )
+    beta_tum = np.clip(
+        0.38 + 0.48 * np.exp(-0.5 * ((cpg_pos - 7015) / 30.0) ** 2)
+        - 0.22 * np.exp(-0.5 * ((cpg_pos - 7135) / 22.0) ** 2)
+        + rng.normal(0, 0.055, cpg_pos.size),
+        0.02, 0.98,
+    )
+    cov = rng.integers(15, 65, size=cpg_pos.size)
+
+    bin_pos = np.arange(6932, 7199, 2)
+    bin_val = np.where(
+        bin_pos < 7025, 0.78, np.where(bin_pos < 7115, -0.62, 0.04)
+    ) + rng.normal(0, 0.14, bin_pos.size)
+
+    x_rel = np.linspace(0, 1, region.length)
+    phylop = (
+        3.6 * np.exp(-0.5 * ((x_rel - 0.15) / 0.06) ** 2)
+        + 4.4 * np.exp(-0.5 * ((x_rel - 0.56) / 0.07) ** 2)
+        + 3.2 * np.exp(-0.5 * ((x_rel - 0.86) / 0.06) ** 2)
+        - 2.4 * np.exp(-0.5 * ((x_rel - 0.34) / 0.05) ** 2)
+        - 1.9 * np.exp(-0.5 * ((x_rel - 0.72) / 0.04) ** 2)
+        + rng.normal(0, 0.22, region.length)
+    )
+
+    domains = [
+        (6942, 7002, "Promoter (H3K4me3)", "#2a9d8f"),
+        (6985, 7038, "CTCF", "#f39c12"),
+        (7055, 7128, "Enhancer (H3K27ac)", "#8e7cc3"),
+        (7148, 7194, "PolyA / 3'UTR", "#e07a5f"),
+    ]
+    transcripts = [
+        {
+            "name": "ONCO-201",
+            "strand": 1,
+            "exons": [(6932, 6975), (7060, 7115), (7145, 7198)],
+            "cds": (6948, 7180),
+        },
+        {
+            "name": "ONCO-202",
+            "strand": 1,
+            "exons": [(6932, 6975), (7145, 7198)],
+            "cds": (6948, 7180),
+            "color": "#2a9d8f",
+        },
+    ]
+
+    gv = (
+        GenomeView(
+            region=HERO_REGION,
+            reference=REF,
+            theme="editorial",
+            panel_label="B",
+            show_grid=True,
+            figsize=(15, 11),
+            title="Tumor vs Normal — CNV, DNA Methylation, Conservation & Elements",
+        )
+        .add_ideogram(chrom_length=20000)
+        .add_cnv(
+            segments=[(6930, 7025, 0.78), (7025, 7115, -0.62), (7115, 7200, 0.04)],
+            bin_positions=bin_pos,
+            bin_values=bin_val,
+            weight=1.5,
+        )
+        .add_methylation(
+            series=[
+                {"positions": cpg_pos, "beta": beta_norm, "coverage": cov, "label": "Normal", "color": "#4a7db5"},
+                {"positions": cpg_pos, "beta": beta_tum, "coverage": cov, "label": "Tumor", "color": "#e5484d"},
+            ],
+            ylabel="CpG β",
+            weight=1.7,
+        )
+        .add_conservation(phylop, ylabel="PhyloP", weight=1.3)
+        .add_domains(domains, ylabel="cCREs", weight=1.0)
+        .add_transcripts(transcripts, weight=1.3)
+    )
+    save(gv, "gallery_cancer_epigenome.png", dpi=130)
+
+
 def main():
     hero()
     base_level()
@@ -482,6 +570,7 @@ def main():
     gwas_multiomics()
     base_composition()
     theme_dark()
+    cancer_epigenome()
     print("done.")
 
 
