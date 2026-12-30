@@ -47,6 +47,8 @@ from .plot import (
 from .reads import (
     Read,
     Reference,
+    _open_alignment,
+    _resolve_contig,
     compute_coverage,
     fetch_reads,
     junction_counts,
@@ -61,7 +63,17 @@ from .theme import (
     SASHIMI,
     SPINE,
     TAD,
-    apply_theme,
+    Theme,
+    get_theme,
+    set_theme,
+)
+from .tracks import (
+    draw_base_composition_track,
+    draw_heatmap_track,
+    draw_ideogram_track,
+    draw_lollipop_track,
+    draw_manhattan_track,
+    draw_transcripts_track,
 )
 
 __all__ = ["GenomeView", "plot_view"]
@@ -92,23 +104,19 @@ def _human_bp(n: float) -> str:
 
 
 def _style_gene_labels(ax) -> None:
-    """Restyle dna_features_viewer's inline labels to a clean, modern look.
-
-    Strips the boxy default annotation and applies a subtle rounded translucent
-    label with neutral text, so the feature names read clearly without the
-    dated grey boxes.
-    """
+    """Restyle dna_features_viewer's inline labels to a clean, modern look."""
+    t = get_theme()
     bbox = dict(
         boxstyle="round,pad=0.14,rounding_size=0.35",
-        facecolor="white",
-        edgecolor="#d9dde3",
+        facecolor=t.badge_bg,
+        edgecolor=t.spine,
         linewidth=0.6,
         alpha=0.92,
     )
-    for t in ax.texts:
-        t.set_bbox(bbox)
-        t.set_color("#333333")
-        t.set_fontsize(_fs(11))
+    for txt in ax.texts:
+        txt.set_bbox(bbox)
+        txt.set_color(t.text)
+        txt.set_fontsize(_fs(11))
 
 
 def _style_gene_patches(ax, levels: int = 1) -> None:
@@ -160,6 +168,7 @@ class Track:
     weight: float
     kind: str
     draw: object
+    shared_x: bool = True
 
     def render(self, ax, region) -> None:
         self.draw(ax, region)
@@ -175,10 +184,18 @@ class GenomeView:
         dpi: int = 120,
         reference: Optional[str] = None,
         title: Optional[str] = None,
+        theme: Optional[Union[str, Theme]] = None,
+        panel_label: Optional[str] = None,
+        track_spacing: float = 0.08,
+        show_grid: bool = False,
     ):
         self.region = Region.from_any(region)
         self.figsize = figsize
         self.dpi = dpi
+        self.theme: Optional[Theme] = get_theme(theme) if theme is not None else None
+        self.panel_label = panel_label
+        self.track_spacing = float(track_spacing)
+        self.show_grid = bool(show_grid)
         self.tracks: List[Track] = []
         self.sites: Dict[int, str] = {}
         self._site_colors: Dict[int, str] = {}
@@ -363,6 +380,347 @@ class GenomeView:
     def set_title(self, title: str) -> "GenomeView":
         self._title = title
         return self
+
+    def set_theme(self, theme: Union[str, Theme]) -> "GenomeView":
+        """Apply a named theme preset (``'editorial'``, ``'nature'``, ``'dark'``,
+        ``'minimal'``) or a custom :class:`~igvplot.theme.Theme` to this view."""
+        self.theme = get_theme(theme)
+        return self
+
+    def set_panel_label(self, label: str) -> "GenomeView":
+        """Add a bold publication panel corner label (e.g. ``'A'``, ``'B'``)."""
+        self.panel_label = label
+        return self
+
+    # ------------------------------------------------------------------ #
+    # Extended scientific track types (v0.2.0)
+    # ------------------------------------------------------------------ #
+    def add_ideogram(
+        self,
+        chrom_length: Optional[int] = None,
+        bands=None,
+        centromere: Optional[Tuple[int, int]] = None,
+        ylabel: Optional[str] = None,
+        show_coords: bool = True,
+        weight: float = 0.48,
+    ) -> "GenomeView":
+        """Add a chromosome ideogram track with G-bands, centromere pinch, and
+        a red viewport box showing where ``region`` sits on the chromosome."""
+        def _draw(ax, region):
+            draw_ideogram_track(
+                ax,
+                region=region,
+                chrom_length=chrom_length,
+                bands=bands,
+                centromere=centromere,
+                ylabel=ylabel,
+                show_coords=show_coords,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="ideogram", draw=_draw, shared_x=False))
+        return self
+
+    def add_heatmap(
+        self,
+        matrix,
+        row_labels=None,
+        cmap: str = "viridis",
+        vmin: Optional[float] = None,
+        vmax: Optional[float] = None,
+        ylabel: str = "",
+        interpolation: str = "nearest",
+        show_colorbar: bool = True,
+        weight: float = 2.0,
+    ) -> "GenomeView":
+        """Add a multi-row genomic signal heatmap (``n_rows x n_bins``), e.g.
+        multi-sample ChIP/ATAC-seq or single-cell pseudobulk tracks."""
+        mat = np.asarray(matrix, dtype=float)
+        if mat.ndim != 2 or mat.shape[0] == 0 or mat.shape[1] == 0:
+            raise ValueError(f"add_heatmap expects a non-empty 2-D array, got shape {mat.shape}")
+
+        def _draw(ax, region):
+            draw_heatmap_track(
+                ax,
+                mat,
+                region=region,
+                row_labels=row_labels,
+                cmap=cmap,
+                vmin=vmin,
+                vmax=vmax,
+                ylabel=ylabel,
+                interpolation=interpolation,
+                show_colorbar=show_colorbar,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="heatmap", draw=_draw))
+        return self
+
+    def add_lollipop(
+        self,
+        sites,
+        color: Optional[str] = None,
+        ylabel: str = "score",
+        ymax: Optional[float] = None,
+        ymin: Optional[float] = None,
+        baseline: float = 0.0,
+        size_scale: float = 1.0,
+        show_labels: bool = True,
+        weight: float = 1.3,
+    ) -> "GenomeView":
+        """Add a stem-and-head lollipop plot for mutations, RNA modifications,
+        or directional effect sizes.
+
+        ``sites`` may be ``{pos: val}``, ``{pos: (val, label[, color])}``, or
+        an iterable of ``(pos, val[, label[, color]])`` tuples.
+        """
+        def _draw(ax, region):
+            draw_lollipop_track(
+                ax,
+                sites,
+                region=region,
+                color=color,
+                ylabel=ylabel,
+                ymax=ymax,
+                ymin=ymin,
+                baseline=baseline,
+                size_scale=size_scale,
+                show_labels=show_labels,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="lollipop", draw=_draw))
+        return self
+
+    def add_manhattan(
+        self,
+        positions,
+        values,
+        is_pvalue: bool = False,
+        ld=None,
+        threshold: Optional[float] = None,
+        lead_pos: Optional[int] = None,
+        lead_label: Optional[str] = None,
+        color: Optional[str] = None,
+        ylabel: str = "-log10(P)",
+        ymax: Optional[float] = None,
+        weight: float = 1.8,
+    ) -> "GenomeView":
+        """Add a LocusZoom-style regional association scatter track.
+
+        Pass ``values`` as ``-log10(p)`` (default) or raw p-values with
+        ``is_pvalue=True``. Supply ``ld`` (r^2 in ``[0, 1]``) for LD colouring.
+        """
+        def _draw(ax, region):
+            draw_manhattan_track(
+                ax,
+                positions,
+                values,
+                region=region,
+                is_pvalue=is_pvalue,
+                ld=ld,
+                threshold=threshold,
+                lead_pos=lead_pos,
+                lead_label=lead_label,
+                color=color,
+                ylabel=ylabel,
+                ymax=ymax,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="manhattan", draw=_draw))
+        return self
+
+    def add_base_composition(
+        self,
+        bam_path: Optional[str] = None,
+        counts: Optional[np.ndarray] = None,
+        min_mapq: int = 0,
+        min_base_quality: int = 0,
+        normalize: bool = True,
+        min_depth: int = 1,
+        base_colors: Optional[Dict[str, str]] = None,
+        ylabel: str = "bases",
+        show_legend: bool = True,
+        weight: float = 1.2,
+    ) -> "GenomeView":
+        """Add a per-base stacked A/C/G/T composition bar track.
+
+        Supply either ``bam_path`` (computed via pysam pileup) or a precomputed
+        ``(region.length, 4)`` array of ``[A, C, G, T]`` counts.
+        """
+        region = self.region
+        if counts is None:
+            if bam_path is None:
+                raise ValueError("add_base_composition needs bam_path or counts")
+            arr = np.zeros((region.length, 4), dtype=np.int64)
+            base_idx = {"A": 0, "C": 1, "G": 2, "T": 3}
+            with _open_alignment(bam_path, reference=self._reference) as bam:
+                chrom = _resolve_contig(region.chrom, bam.references)
+                for col in bam.pileup(
+                    chrom,
+                    region.start,
+                    region.end,
+                    min_base_quality=min_base_quality,
+                    stepper="samtools",
+                    truncate=True,
+                ):
+                    idx = col.reference_pos - region.start
+                    if idx < 0 or idx >= region.length:
+                        continue
+                    for pread in col.pileups:
+                        seg = pread.alignment
+                        if (
+                            seg.is_unmapped
+                            or seg.is_supplementary
+                            or seg.is_secondary
+                            or seg.is_duplicate
+                            or seg.is_qcfail
+                        ):
+                            continue
+                        if min_mapq and seg.mapping_quality < min_mapq:
+                            continue
+                        if pread.is_del or pread.is_refskip or pread.query_position is None:
+                            continue
+                        b = (seg.query_sequence or "")[
+                            pread.query_position : pread.query_position + 1
+                        ].upper()
+                        bi = base_idx.get(b)
+                        if bi is not None:
+                            arr[idx, bi] += 1
+        else:
+            arr = np.asarray(counts, dtype=float)
+
+        def _draw(ax, region):
+            draw_base_composition_track(
+                ax,
+                arr,
+                region=region,
+                base_colors=base_colors,
+                ylabel=ylabel,
+                normalize=normalize,
+                min_depth=min_depth,
+                show_legend=show_legend,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="base_composition", draw=_draw))
+        return self
+
+    def add_transcripts(
+        self,
+        source,
+        cds_color: Optional[str] = None,
+        utr_color: Optional[str] = None,
+        intron_color: Optional[str] = None,
+        ylabel: str = "isoforms",
+        show_labels: bool = True,
+        weight: float = 1.3,
+    ) -> "GenomeView":
+        """Add a GENCODE/IGV-style multi-isoform transcript track (full-height
+        CDS blocks, half-height UTR blocks, and directional intron arrows).
+
+        ``source`` is either a list of transcript dicts
+        (``{"name", "strand", "exons": [(s, e), ...], "cds": (cs, ce)}``) or a
+        GTF / GFF3 file path (plain or ``.gz``) grouped by ``transcript_id``.
+        """
+        import os as _os
+
+        if isinstance(source, (str, bytes, _os.PathLike)):
+            tx_list = self._parse_transcripts_from_gff(source, self.region)
+        else:
+            tx_list = list(source)
+
+        def _draw(ax, region):
+            draw_transcripts_track(
+                ax,
+                tx_list,
+                region=region,
+                cds_color=cds_color,
+                utr_color=utr_color,
+                intron_color=intron_color,
+                ylabel=ylabel,
+                show_labels=show_labels,
+                theme=self.theme,
+            )
+
+        self.tracks.append(Track(weight=weight, kind="transcripts", draw=_draw))
+        return self
+
+    @staticmethod
+    def _parse_transcripts_from_gff(path, region: Region) -> List[dict]:
+        """Group GTF/GFF3 exon and CDS rows by ``transcript_id`` / ``Parent``."""
+        import re as _re
+        from .parsers import _open_text
+
+        gtf_re = _re.compile(r'([A-Za-z0-9_.-]+)\s+"([^"]*)"')
+        rows = []
+        contigs = set()
+        with _open_text(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split("\t")
+                if len(parts) < 9:
+                    continue
+                ftype = parts[2].lower()
+                if ftype not in ("exon", "cds"):
+                    continue
+                try:
+                    s0, e0 = max(0, int(parts[3]) - 1), int(parts[4])
+                except ValueError:
+                    continue
+                if e0 <= s0:
+                    continue
+                contigs.add(parts[0])
+                rows.append((parts[0], ftype, s0, e0, parts[6], parts[8]))
+
+        target = _resolve_contig(region.chrom, contigs) if contigs else region.chrom
+        grouped: Dict[str, dict] = {}
+        for chrom, ftype, s0, e0, strand_s, attrs in rows:
+            if chrom != target:
+                continue
+            parsed = {}
+            if "=" in attrs:
+                for item in attrs.split(";"):
+                    if "=" in item:
+                        k, v = item.split("=", 1)
+                        parsed[k.strip().lower()] = v.strip()
+            for k, v in gtf_re.findall(attrs):
+                parsed.setdefault(k.lower(), v)
+            tx_id = parsed.get("transcript_id") or parsed.get("parent") or parsed.get("id") or "tx1"
+            tx_name = parsed.get("transcript_name") or parsed.get("gene_name") or tx_id
+            strand = 1 if strand_s == "+" else (-1 if strand_s == "-" else 0)
+            entry = grouped.setdefault(
+                tx_id, {"name": tx_name, "strand": strand, "exons": [], "_cds": []}
+            )
+            if ftype == "exon":
+                entry["exons"].append((s0, e0))
+            elif ftype == "cds":
+                entry["_cds"].append((s0, e0))
+
+        out: List[dict] = []
+        for entry in grouped.values():
+            exons = entry["exons"] or entry["_cds"]
+            if not exons:
+                continue
+            cds_list = entry["_cds"]
+            cds_span = (
+                (min(s for s, _ in cds_list), max(e for _, e in cds_list))
+                if cds_list
+                else None
+            )
+            out.append(
+                {
+                    "name": entry["name"],
+                    "strand": entry["strand"],
+                    "exons": exons,
+                    "cds": cds_span,
+                }
+            )
+        return out
 
     def add_base_mods(
         self,
@@ -1438,10 +1796,20 @@ class GenomeView:
         if self.region.length <= 0:
             raise ValueError(f"Cannot render an empty region: {self.region!r}")
 
-        apply_theme()
+        prev_theme = get_theme()
+        active_theme = self.theme if self.theme is not None else prev_theme
+        set_theme(active_theme)
+        try:
+            return self._render_with_theme(fig=fig, theme=active_theme)
+        finally:
+            if self.theme is not None:
+                set_theme(prev_theme)
+
+    def _render_with_theme(self, fig: Optional[Figure], theme: Theme) -> Figure:
         region = self.region
         n = len(self.tracks)
-        fig = fig or plt.figure(figsize=self.figsize, dpi=self.dpi)
+        fig = fig or plt.figure(figsize=self.figsize, dpi=self.dpi, facecolor=theme.facecolor)
+        fig.patch.set_facecolor(theme.facecolor)
         # clamp track weights to a small positive so a 0/negative weight can't
         # produce a zero-height (or degenerate) subplot
         heights = [max(float(t.weight), 1e-3) for t in self.tracks]
@@ -1456,74 +1824,87 @@ class GenomeView:
             top = min(top, 0.92)
         if self._title:
             top = min(top, 0.87)  # extra head-room for the title + site labels + legend
+        has_heatmap_cbar = any(t.kind == "heatmap" for t in self.tracks)
         gs = GridSpec(
             n,
             1,
             figure=fig,
             height_ratios=heights,
-            hspace=0.08,
-            left=0.085,
-            right=0.99,
+            hspace=self.track_spacing,
+            left=0.09,
+            right=0.955 if has_heatmap_cbar else 0.99,
             bottom=0.08,
             top=top,
         )
 
         axes: List = []
+        shared_axes: List = []
+        shared_anchor = None
         for i, track in enumerate(self.tracks):
-            ax = fig.add_subplot(gs[i], sharex=axes[0] if axes else None)
+            if track.shared_x:
+                ax = fig.add_subplot(gs[i], sharex=shared_anchor)
+                if shared_anchor is None:
+                    shared_anchor = ax
+                shared_axes.append(ax)
+            else:
+                ax = fig.add_subplot(gs[i])
+            ax.set_facecolor(theme.axes_facecolor)
             axes.append(ax)
             track.render(ax, region)
 
-        # Site markers across all tracks.
-        if self.sites:
-            draw_sites(axes, region, self.sites, site_colors=self._site_colors)
+        # Site markers & highlight regions across all genomic (shared-x) tracks.
+        if self.sites and shared_axes:
+            draw_sites(shared_axes, region, self.sites, site_colors=self._site_colors)
 
-        # Background highlight regions across all tracks.
-        if self._highlight_regions:
+        if self._highlight_regions and shared_axes:
             for start, end, hcolor, halpha in self._highlight_regions:
                 start = max(start, region.start)
                 end = min(end, region.end)
                 if end <= start:
                     continue
-                for ax in axes:
+                for ax in shared_axes:
                     ax.axvspan(start, end, color=hcolor, alpha=halpha, zorder=0)
 
-        # Finalize axes: single shared x range, 1-based genomic ruler on bottom.
-        # IMPORTANT: because all axes share axes[0]'s x-axis, never call
-        # ax.set_xticks([]) on upper axes (that would wipe the bottom ticks).
-        bottom = axes[-1]
-        for ax in axes[:-1]:
-            ax.tick_params(axis="x", which="both", bottom=False, labelbottom=False, length=0)
-            ax.spines["top"].set_visible(False)
-            ax.spines["bottom"].set_visible(False)
-            ax.spines["right"].set_visible(False)
-            ax.spines["left"].set_visible(True)
-            ax.spines["left"].set_color(SPINE)
-            ax.set_xlim(region.start, region.end)
-        # Ensure bottom axis is visible even if dna_features_viewer turned off its frame.
-        bottom.set_axis_on()
-        for sp in ("top", "right"):
-            bottom.spines[sp].set_visible(False)
-        bottom.spines["left"].set_visible(True)
-        bottom.spines["bottom"].set_visible(True)
-        bottom.spines["left"].set_color(SPINE)
-        bottom.spines["bottom"].set_color(SPINE)
+        # Finalize shared-x axes: single shared x range, 1-based genomic ruler on bottom.
+        if shared_axes:
+            bottom = shared_axes[-1]
+            for ax in shared_axes[:-1]:
+                ax.tick_params(axis="x", which="both", bottom=False, labelbottom=False, length=0)
+                ax.spines["top"].set_visible(False)
+                ax.spines["bottom"].set_visible(False)
+                ax.spines["right"].set_visible(False)
+                ax.spines["left"].set_visible(True)
+                ax.spines["left"].set_color(theme.spine)
+                ax.set_xlim(region.start, region.end)
+                if self.show_grid:
+                    ax.xaxis.grid(True, color=theme.grid, lw=0.6, zorder=0)
 
-        # Ensure dna_features_viewer didn't shrink the shared window.
-        bottom.set_xlim(region.start, region.end)
-        bottom.xaxis.set_major_locator(_OneBasedLocator(nbins=8, integer=True))
-        fmt = mticker.FuncFormatter(lambda x, p: f"{int(round(x)) + 1:,}")
-        bottom.xaxis.set_major_formatter(fmt)
-        bottom.tick_params(axis="x", which="both", bottom=True, labelbottom=True, length=3.5)
-        bottom.set_xlabel(
-            f"{region.chrom} position (1-based)", fontsize=_fs(12)
-        )
+            # Ensure bottom axis is visible even if dna_features_viewer turned off its frame.
+            bottom.set_axis_on()
+            for sp in ("top", "right"):
+                bottom.spines[sp].set_visible(False)
+            bottom.spines["left"].set_visible(True)
+            bottom.spines["bottom"].set_visible(True)
+            bottom.spines["left"].set_color(theme.spine)
+            bottom.spines["bottom"].set_color(theme.spine)
+
+            bottom.set_xlim(region.start, region.end)
+            bottom.xaxis.set_major_locator(_OneBasedLocator(nbins=8, integer=True))
+            fmt = mticker.FuncFormatter(lambda x, p: f"{int(round(x)) + 1:,}")
+            bottom.xaxis.set_major_formatter(fmt)
+            bottom.tick_params(
+                axis="x", which="both", bottom=True, labelbottom=True, length=3.5, colors=theme.tick
+            )
+            if self.show_grid:
+                bottom.xaxis.grid(True, color=theme.grid, lw=0.6, zorder=0)
+            bottom.set_xlabel(
+                f"{region.chrom} position (1-based)", fontsize=_fs(12), color=theme.text_soft
+            )
 
         fig.align_ylabels(axes)
         if will_legend:
             from matplotlib.patches import Patch
 
-            # Deduplicate while preserving order
             seen_labels = set()
             deduped = []
             for label, color in self._legend_items:
@@ -1534,15 +1915,13 @@ class GenomeView:
                 Patch(facecolor=color, edgecolor="none", label=label)
                 for label, color in deduped
             ]
-            # Single-row horizontal legend anchored directly above the top track
-            # so it never collides with the first track or the figure title.
             fig.legend(
                 handles=handles,
                 loc="lower right",
-                bbox_to_anchor=(0.99, top + 0.012),
+                bbox_to_anchor=(0.955 if has_heatmap_cbar else 0.99, top + 0.012),
                 frameon=False,
                 fontsize=_fs(8.5),
-                labelcolor="#57606a",
+                labelcolor=theme.text_soft,
                 handlelength=1.1,
                 handleheight=0.75,
                 handletextpad=0.45,
@@ -1559,10 +1938,10 @@ class GenomeView:
             norm = mcolors.Normalize(vmin=vmin, vmax=vmax)
             sm = mpl.cm.ScalarMappable(norm=norm, cmap=mpl.colormaps[cmap_name])
             cb = fig.colorbar(sm, cax=cax, orientation="horizontal")
-            cb.outline.set_edgecolor(SPINE)
+            cb.outline.set_edgecolor(theme.spine)
             cb.outline.set_linewidth(0.6)
             cb.set_ticks([vmin, vmax])
-            cb.ax.tick_params(labelsize=_fs(7.5), length=2, pad=1.5, colors="#57606a")
+            cb.ax.tick_params(labelsize=_fs(7.5), length=2, pad=1.5, colors=theme.text_soft)
             cax.text(
                 -0.06,
                 0.5,
@@ -1571,14 +1950,26 @@ class GenomeView:
                 ha="right",
                 va="center",
                 fontsize=_fs(8.0),
-                color="#57606a",
+                color=theme.text_soft,
             )
         if self._title:
-            fig.suptitle(self._title, fontsize=_fs(15.5), y=0.975)
+            fig.suptitle(self._title, fontsize=_fs(15.5), y=0.975, color=theme.text)
+        if self.panel_label:
+            fig.text(
+                0.012,
+                0.982,
+                str(self.panel_label),
+                ha="left",
+                va="top",
+                fontsize=_fs(16.0),
+                weight="bold",
+                color=theme.text,
+            )
         return fig
 
     def savefig(self, out_path: str, dpi: Optional[int] = None, **kwargs) -> None:
         fig = self.render()
+        kwargs.setdefault("facecolor", fig.get_facecolor())
         fig.savefig(out_path, dpi=dpi or self.dpi, bbox_inches="tight", **kwargs)
         plt.close(fig)
         self.close()
@@ -1652,6 +2043,7 @@ def plot_view(
     gc: bool = False,
     mismatch_colors: Optional[Dict[str, str]] = None,
     sample_seed: Optional[int] = None,
+    theme: Optional[Union[str, Theme]] = None,
     **kwargs,
 ) -> GenomeView:
     """One-call convenience to build and (optionally) save a full view.
@@ -1706,7 +2098,7 @@ def plot_view(
     if region is None:
         raise ValueError("region is required")
     region = Region.from_any(region)
-    view = GenomeView(region=region, figsize=figsize, dpi=dpi)
+    view = GenomeView(region=region, figsize=figsize, dpi=dpi, theme=theme)
     view.set_legend(show_legend)
 
     # Automatic base-resolution: at single-base zoom, show all read bases and

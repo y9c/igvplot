@@ -311,6 +311,160 @@ def variants():
     save(view, "gallery_variants.png", dpi=120)
 
 
+def gwas_multiomics():
+    """Showcase new v0.2 tracks: ideogram, regional Manhattan (LD), lollipop,
+    multi-sample heatmap, and GENCODE-style multi-isoform transcripts."""
+    rng = np.random.default_rng(11)
+    positions = np.arange(6935, 7198, 4)
+    lead_pos = 7000
+    dist = np.abs(positions - lead_pos)
+    ld = np.clip(np.exp(-dist / 42.0) + rng.normal(0, 0.06, size=positions.size), 0.02, 1.0)
+    mlogp = np.clip(1.0 + 9.2 * (ld ** 1.6) + rng.normal(0, 0.55, size=positions.size), 0.3, 12.0)
+    lead_idx = int(np.argmin(dist))
+    ld[lead_idx] = 1.0
+    mlogp[lead_idx] = 11.4
+
+    # 6 cell-type epigenomic signal heatmap (peaks aligned around 6960 & 7060)
+    n_bins = 60
+    bx = np.linspace(6930, 7200, n_bins)
+    cell_types = ["CD4 T", "CD8 T", "B cell", "Monocyte", "NK cell", "Dendritic"]
+    mat = np.zeros((len(cell_types), n_bins))
+    peaks = [(6965, 18), (7005, 12), (7075, 22), (7155, 16)]
+    weights = [
+        [0.9, 1.0, 0.3, 0.2],
+        [0.8, 0.9, 0.4, 0.2],
+        [0.2, 0.4, 1.0, 0.8],
+        [0.3, 0.2, 0.6, 1.0],
+        [0.7, 0.8, 0.2, 0.3],
+        [0.2, 0.3, 0.9, 0.9],
+    ]
+    for ri, w in enumerate(weights):
+        for (mu, sd), amp in zip(peaks, w):
+            mat[ri] += amp * 8.0 * np.exp(-0.5 * ((bx - mu) / sd) ** 2)
+        mat[ri] += rng.uniform(0.1, 0.6, size=n_bins)
+
+    transcripts = [
+        {
+            "name": "GENE-201 (canonical)",
+            "strand": 1,
+            "exons": [(6932, 6975), (7060, 7115), (7145, 7198)],
+            "cds": (6948, 7180),
+        },
+        {
+            "name": "GENE-202 (exon-skip)",
+            "strand": 1,
+            "exons": [(6932, 6975), (7145, 7198)],
+            "cds": (6948, 7180),
+            "color": "#00a087",
+        },
+        {
+            "name": "GENE-AS1 (antisense)",
+            "strand": -1,
+            "exons": [(6955, 7010), (7085, 7165)],
+            "cds": None,
+            "color": "#8491b4",
+        },
+    ]
+
+    gv = (
+        GenomeView(
+            region=HERO_REGION,
+            reference=REF,
+            theme="nature",
+            panel_label="A",
+            show_grid=True,
+            figsize=(15, 11),
+            title="Multi-omics & GWAS Regional Locus View",
+        )
+        .add_ideogram(chrom_length=20000)
+        .add_manhattan(
+            positions,
+            mlogp,
+            ld=ld,
+            threshold=7.3,
+            lead_pos=lead_pos,
+            lead_label="rs7001 (lead)",
+            weight=2.0,
+        )
+        .add_lollipop(
+            {
+                6962: (0.78, "H3K27ac", "#00a087"),
+                7000: (0.94, "eQTL", "#e64b35"),
+                7020: (-0.65, "Δ3bp", "#3c5488"),
+                7078: (0.58, "m6A", "#e64b35"),
+                7152: (-0.42, "m5C", "#4dbbd5"),
+            },
+            ylabel="effect",
+            weight=1.4,
+        )
+        .add_heatmap(mat, row_labels=cell_types, cmap="YlGnBu", weight=2.2)
+        .add_transcripts(transcripts, weight=1.5)
+    )
+    save(gv, "gallery_gwas_multiomics.png", dpi=130)
+
+
+def base_composition():
+    """Per-base A/C/G/T stacked composition bar track aligned with reads."""
+    gv = (
+        GenomeView(
+            region="chrTest:6,988-7,038",
+            reference=REF,
+            figsize=(15, 7.5),
+            title="Per-base A/C/G/T Allele Composition & Pileup",
+        )
+        .add_base_composition(BAM, ylabel="ACGT %", weight=1.5)
+        .add_reads(BAM, reference=REF, max_reads=55, show_all_bases=True, weight=4.0)
+        .add_sequence(REF)
+        .add_sites({7000: "C>A", 7010: "A>G", 7020: "Δ3bp"})
+    )
+    save(gv, "gallery_base_composition.png", dpi=130)
+
+
+def theme_dark():
+    """Dark theme showcase (theme='dark') with ideogram, sashimi, transcripts,
+    coverage, and paired reads."""
+    transcripts = [
+        {
+            "name": "GENE-201",
+            "strand": 1,
+            "exons": [(6932, 6970), (7060, 7090), (7140, 7198)],
+            "cds": (6945, 7180),
+        },
+        {
+            "name": "GENE-202",
+            "strand": 1,
+            "exons": [(6932, 6970), (7140, 7198)],
+            "cds": (6945, 7180),
+            "color": "#2dd4bf",
+        },
+    ]
+    gv = (
+        GenomeView(
+            region=HERO_REGION,
+            reference=REF,
+            theme="dark",
+            figsize=(15, 9),
+            title="igvplot — Dark Theme (theme='dark')",
+        )
+        .add_ideogram(chrom_length=20000)
+        .add_sashimi(BAM, arc_color="#f87171", weight=1.2)
+        .add_transcripts(transcripts, weight=1.2)
+        .add_coverage(BAM, reference=REF, fill_color="#60a5fa", weight=1.2)
+        .add_reads(
+            BAM,
+            reference=REF,
+            color_by="readgroup",
+            group_by="readgroup",
+            max_reads=90,
+            sample_seed=7,
+            weight=3.8,
+        )
+        .add_sequence(REF)
+        .add_sites({7000: "C>A", 7010: "A>G", 7020: "Δ3bp"})
+    )
+    save(gv, "gallery_theme_dark.png", dpi=130)
+
+
 def main():
     hero()
     base_level()
@@ -325,6 +479,9 @@ def main():
     new_tracks()
     epi()
     variants()
+    gwas_multiomics()
+    base_composition()
+    theme_dark()
     print("done.")
 
 

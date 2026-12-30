@@ -41,7 +41,8 @@
 - **Exact coordinate alignment** — reads, stepped coverage, variant pileup ticks, reference sequence, and site markers line up to the single base on a clean 1-based genomic ruler.
 - **Full IGV read detail** — per-base mismatches (including substitution-specific `mismatch_colors` like `A>G` / `T>C`), insertions (`+`), deletions (`−`), spliced exon blocks (CIGAR `N`), soft clips, mate linking, `view_as_pairs`, and strict row-isolated `group_by` clustering with group dividers.
 - **Epitranscriptomics ready** — GLORI / bisulfite per-base conversion ratio (`add_conversion_fraction`), strand-aware modification markers (`add_base_mods`), stoichiometry bars (`add_mod_fraction`), VAF (`add_variant_fraction`), and IUPAC motif scans (`DRACH`).
-- **Multi-sample & 3D genome** — overlaid coverage, strand-specific sense/antisense coverage, comparison sashimi (`add_sashimi_overlay`), STAR `SJ.out.tab` & BEDPE arcs, Hi-C heatmaps, and TAD boundaries.
+- **Multi-omics, GWAS & 3D genome** — chromosome ideogram (`add_ideogram`), LocusZoom-style regional Manhattan with LD colouring (`add_manhattan`), directional lollipop plots (`add_lollipop`), multi-sample signal heatmaps (`add_heatmap`), per-base A/C/G/T composition bars (`add_base_composition`), GENCODE-style multi-isoform transcripts (`add_transcripts`), Hi-C heatmaps, and TAD boundaries.
+- **Publication themes & customisation** — built-in `editorial`, `nature`, `dark`, and `minimal`/`mono` presets via `Theme` / `set_theme(...)` / `GenomeView(..., theme="dark", panel_label="A", show_grid=True)` plus per-attribute `Theme.with_overrides(...)`.
 - **Fast & scriptable** — O(window) CIGAR-stepping read extraction (fast on PacBio/ONT long reads), native CRAM & `.gz` support, automatic `chr1` ↔ `1` contig resolution, zero-dependency GFF3/GTF parsing, batch `PatchCollection` / `LineCollection` rendering, 4 kb chunked FASTA caching, fluent Python builder (`IGV`), and a full CLI.
 
 ---
@@ -163,6 +164,24 @@ Overlay coverage (`add_coverage_overlay`), strand-specific sense/antisense cover
 
 ![Multi-sample comparison](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_compare.png)
 
+### Multi-omics, GWAS & multi-isoform transcripts
+
+Chromosome **ideogram** (`add_ideogram`) + **LocusZoom regional Manhattan** with LD $r^2$ colouring (`add_manhattan`) + directional **lollipop** effects (`add_lollipop`) + multi-cell-type **heatmap** (`add_heatmap`) + GENCODE-style **transcript isoforms** (`add_transcripts`), rendered with `theme="nature"`, `panel_label="A"`, and `show_grid=True`:
+
+![Multi-omics and GWAS regional locus view](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_gwas_multiomics.png)
+
+### Per-base A/C/G/T allele composition
+
+Stacked nucleotide composition bars (`add_base_composition`) aligned to base-resolution reads and the reference row:
+
+![Per-base A/C/G/T allele composition](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_base_composition.png)
+
+### Built-in themes (`editorial` · `nature` · `dark` · `minimal`)
+
+Switch visual language per figure (`GenomeView(..., theme="dark")`), via CLI (`--theme dark`), or globally (`igvplot.set_theme("nature")`):
+
+![Dark theme showcase](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_theme_dark.png)
+
 ### Hi-C & chromatin domains
 
 Scale bar + Hi-C contact heatmap + TAD boundaries + gene features + coverage + reads:
@@ -228,9 +247,9 @@ igvplot sample.bam --vcf variants.vcf -r genome.fa --window 100 \
 | **Read colouring** | `color_by`: `strand` · `firstOfPairStrand` · `pairOrientation` · `readgroup` · `mapq` · `insert`/`tlen` · `unexpectedPair` · `proper` · `mate` · `basemod` · `tag:NAME` (e.g. `tag:CB`) · `none`. |
 | **Grouping & sorting** | `group_by`: `none` · `strand` · `readgroup` · `proper` · `mate` · `firstOfPairStrand` · `pairOrientation` · `insert` · `tag:NAME`. `sort_by`: `start` · `strand` · `mapq` · `insert` · `mate_start` · `name` · `base`. |
 | **Read display** | `display_mode`: `expanded` · `squished` · `full`; `show_all_bases`, `show_soft_clips`, `link_mates`, `view_as_pairs`, `mismatch_colors`, `highlight`, `sample_seed`. |
-| **Tracks** | `.add_reads` · `.add_reads_overlay` · `.add_coverage` · `.add_coverage_strands` · `.add_coverage_overlay` · `.add_sashimi` · `.add_sashimi_overlay` · `.add_junctions_bed` (BED or STAR `SJ.out.tab`) · `.add_bedpe` · `.add_signal` · `.add_gc` · `.add_variants` · `.add_variant_fraction` · `.add_conversion_fraction` · `.add_mod_fraction` · `.add_motifs` · `.add_arc` · `.add_track` · `.add_features` · `.add_sequence` · `.add_bed_features` · `.add_hic` · `.add_tads` · `.add_scale_bar` · `.add_sites` · `.add_base_mods` · `.add_highlight_regions` · `.add_blank` |
+| **Tracks** | `.add_ideogram` · `.add_manhattan` · `.add_lollipop` · `.add_heatmap` · `.add_base_composition` · `.add_transcripts` · `.add_reads` · `.add_reads_overlay` · `.add_coverage` · `.add_coverage_strands` · `.add_coverage_overlay` · `.add_sashimi` · `.add_sashimi_overlay` · `.add_junctions_bed` (BED or STAR `SJ.out.tab`) · `.add_bedpe` · `.add_signal` · `.add_gc` · `.add_variants` · `.add_variant_fraction` · `.add_conversion_fraction` · `.add_mod_fraction` · `.add_motifs` · `.add_arc` · `.add_track` · `.add_features` · `.add_sequence` · `.add_bed_features` · `.add_hic` · `.add_tads` · `.add_scale_bar` · `.add_sites` · `.add_base_mods` · `.add_highlight_regions` · `.add_blank` |
 | **QC stats** | `igvplot.summary(bam, region, reference)` → read count, mean/max depth, mismatch/indel/junction counts, insert-size mean & median. |
-| **Styling** | `set_font_size(n)` / `--fontSize n` scales every label; `set_title`, `set_legend`, `figsize`, `dpi`, `theme.py` palette. |
+| **Styling & themes** | `Theme` / `set_theme("editorial" \| "nature" \| "dark" \| "minimal")` / `--theme`; `panel_label`, `show_grid`, `track_spacing`, `set_font_size(n)` / `--fontSize n`, `set_title`, `set_legend`, `figsize`, `dpi`. |
 
 ---
 

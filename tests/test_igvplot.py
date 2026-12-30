@@ -1254,3 +1254,95 @@ def test_cli_vcf_batch_and_gzip_inputs(tmp_path):
     assert rc == 0
     out_img = tmp_path / "varplot_chrTest_7001.png"
     assert out_img.exists() and out_img.stat().st_size > 0
+
+
+# --------------------------------------------------------------------------- #
+# v0.2.0: Theme system + 6 new publication track types
+# --------------------------------------------------------------------------- #
+def test_theme_presets_and_overrides(tmp_path):
+    from igvplot import Theme, get_theme, list_themes, set_theme
+
+    names = list_themes()
+    for required in ("default", "editorial", "nature", "dark", "minimal"):
+        assert required in names
+
+    custom = get_theme("dark").with_overrides(accent="#38bdf8")
+    assert isinstance(custom, Theme) and custom.accent == "#38bdf8"
+
+    # Per-view theme must not leak to global active theme
+    before = get_theme()
+    gv = GenomeView(
+        region="chrTest:6,930-7,200",
+        reference=_data("genome.fa"),
+        theme="dark",
+        panel_label="A",
+        show_grid=True,
+    )
+    gv.add_coverage(_data("sample.bam"), reference=_data("genome.fa"))
+    gv.add_reads(_data("sample.bam"), max_reads=30)
+    out = tmp_path / "dark.png"
+    gv.savefig(str(out), dpi=60)
+    assert out.exists() and out.stat().st_size > 0
+    assert get_theme() == before
+    set_theme("default")
+
+
+def test_new_tracks_render_all_six(tmp_path):
+    import numpy as np
+
+    rng = np.random.default_rng(7)
+    gtf = tmp_path / "tx.gtf"
+    gtf.write_text(
+        'chrTest\tref\texon\t6935\t6975\t.\t+\t.\ttranscript_id "TX1"; transcript_name "GENE-201";\n'
+        'chrTest\tref\texon\t7060\t7120\t.\t+\t.\ttranscript_id "TX1"; transcript_name "GENE-201";\n'
+        'chrTest\tref\tCDS\t6945\t6975\t.\t+\t0\ttranscript_id "TX1";\n'
+        'chrTest\tref\tCDS\t7060\t7105\t.\t+\t0\ttranscript_id "TX1";\n'
+        'chrTest\tref\texon\t6935\t6975\t.\t+\t.\ttranscript_id "TX2"; transcript_name "GENE-202";\n'
+        'chrTest\tref\texon\t7140\t7195\t.\t+\t.\ttranscript_id "TX2"; transcript_name "GENE-202";\n'
+    )
+
+    positions = np.arange(6940, 7190, 5)
+    pvals = 10.0 ** (-rng.uniform(0.5, 4.0, size=positions.size))
+    pvals[len(pvals) // 2] = 1e-11
+    ld = np.exp(-np.abs(positions - positions[len(pvals) // 2]) / 45.0)
+    mat = rng.uniform(0, 10, size=(5, 40))
+
+    gv = (
+        GenomeView(
+            region="chrTest:6,930-7,200",
+            reference=_data("genome.fa"),
+            theme="nature",
+            panel_label="B",
+            figsize=(12, 10),
+        )
+        .add_ideogram(chrom_length=20000)
+        .add_manhattan(
+            positions,
+            pvals,
+            is_pvalue=True,
+            ld=ld,
+            threshold=7.3,
+            lead_label="rs7001",
+        )
+        .add_lollipop(
+            {
+                6960: (0.85, "m6A", "#e64b35"),
+                7000: (0.62, "C>A", "#3c5488"),
+                7080: (-0.55, "Δpsi", "#00a087"),
+            },
+            ylabel="effect",
+        )
+        .add_heatmap(mat, row_labels=["T cell", "B cell", "Mono", "NK", "DC"], cmap="magma")
+        .add_base_composition(_data("sample.bam"), ylabel="ACGT")
+        .add_transcripts(str(gtf))
+    )
+    out = tmp_path / "all_new.png"
+    gv.savefig(str(out), dpi=60)
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_empty_region_render_raises():
+    gv = GenomeView(region=("chrTest", 7000, 7000))
+    gv.add_blank()
+    with pytest.raises(ValueError, match="empty region"):
+        gv.render()

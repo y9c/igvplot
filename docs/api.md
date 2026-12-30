@@ -81,6 +81,16 @@ Each returns `self` for chaining; call order = top-to-bottom stack order.
 | `add_arc(pairs, color=..., weight=2.0, label="interaction", max_height=1.0)` | interaction/loop arcs `(start,end[,strength])` |
 | `add_bed_features(bed_path, weight=1.0, color=..., feature_type="annotation")` | BED/narrowPeak |
 
+### Multi-omics, GWAS & isoforms
+| Method | Notes |
+| --- | --- |
+| `add_ideogram(chrom_length=None, bands=None, centromere=None, ylabel=None, show_coords=True, weight=0.48)` | chromosome ideogram with G-bands, centromere, and viewport box |
+| `add_manhattan(positions, values, is_pvalue=False, ld=None, threshold=None, lead_pos=None, lead_label=None, color=None, ylabel="-log10(P)", ymax=None, weight=1.8)` | LocusZoom-style regional association scatter with LD $r^2$ colouring |
+| `add_lollipop(sites, color=None, ylabel="score", ymax=None, ymin=None, baseline=0.0, size_scale=1.0, show_labels=True, weight=1.3)` | stem-and-head needle plot (single or bidirectional) |
+| `add_heatmap(matrix, row_labels=None, cmap="viridis", vmin=None, vmax=None, ylabel="", interpolation="nearest", show_colorbar=True, weight=2.0)` | multi-row `(n_rows, n_bins)` signal heatmap with inset colorbar |
+| `add_base_composition(bam_path=None, counts=None, min_mapq=0, min_base_quality=0, normalize=True, min_depth=1, base_colors=None, ylabel="bases", show_legend=True, weight=1.2)` | stacked per-base A/C/G/T composition bars |
+| `add_transcripts(source, cds_color=None, utr_color=None, intron_color=None, ylabel="isoforms", show_labels=True, weight=1.3)` | GENCODE/IGV multi-isoform models (CDS + half-height UTR + intron arrows; dicts or GTF/GFF3) |
+
 ### Hi-C / domains / markers
 | Method | Notes |
 | --- | --- |
@@ -116,14 +126,14 @@ stats   = summary("sample.bam", region, reference="genome.fa")
 insertions, deletions, junctions, paired, properly_paired, pairend_first, pairend_second,
 mate_is_reverse, mate_chrom, mate_start, insert_size, read_group, clip_left, clip_right`.
 
-## Styling
+## Styling & Themes
 
 ```python
-from igvplot import set_font_size, apply_theme, BASE_COLORS
-set_font_size(12)      # scale every label (8 = default design)
-apply_theme()          # apply modern matplotlib defaults (auto on render)
-# palette lives in igvplot/theme.py: COVERAGE, STRAND_FORWARD, STRAND_REVERSE,
-# SITE, SASHIMI, BASE_COLORS, BASE_MOD_COLORS, ...
+from igvplot import Theme, set_theme, get_theme, list_themes, set_font_size, apply_theme, BASE_COLORS
+set_theme("nature")            # presets: "editorial"/"default", "nature", "dark", "minimal"/"mono"
+custom = get_theme("dark").with_overrides(accent="#38bdf8")
+set_font_size(12)              # scale every label (8 = default design)
+apply_theme()                  # apply matplotlib defaults (auto on render)
 ```
 
 ## Command line

@@ -48,7 +48,15 @@ from .reads import (
     variant_allele_fraction,
 )
 from .region import Region
-from .theme import FEATURE_COLORS, apply_theme
+from .theme import (
+    FEATURE_COLORS,
+    THEMES,
+    Theme,
+    apply_theme,
+    get_theme,
+    list_themes,
+    set_theme,
+)
 from .view import (
     IGV,
     AlignmentView,
@@ -77,6 +85,11 @@ __all__ = [
     "load_features",
     "build_legend_items",
     "set_font_size",
+    "Theme",
+    "THEMES",
+    "get_theme",
+    "set_theme",
+    "list_themes",
     "apply_theme",
     "FEATURE_COLORS",
     "open_reference",

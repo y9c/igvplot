@@ -4,6 +4,32 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-30
+
+### Added
+- **Theme & customisation system** (`igvplot/theme.py`): structured `Theme`
+  dataclass with built-in publication presets (`editorial`/`default`, `nature`,
+  `dark`, `minimal`/`mono`), `set_theme()`, `get_theme()`, `list_themes()`,
+  `Theme.with_overrides(...)`, per-view `GenomeView(..., theme=..., panel_label=...,
+  show_grid=..., track_spacing=...)`, and CLI `--theme`.
+- **Six new genomic track types** (`igvplot/tracks.py` + `GenomeView` builders):
+  - `.add_ideogram(...)` — chromosome ideogram with Giemsa G-bands, centromere
+    pinch, red viewport indicator, and genomic span header (non-shared x-axis).
+  - `.add_manhattan(...)` — LocusZoom-style regional association scatter with
+    LD $r^2$ colouring, lead-SNP diamond highlight, and significance threshold.
+  - `.add_lollipop(...)` — directional stem-and-head needle plots for mutations,
+    modifications, and effect sizes.
+  - `.add_heatmap(...)` — multi-row genomic signal heatmaps (e.g. cell-type
+    ATAC/ChIP-seq) with row labels and inset vertical colorbar.
+  - `.add_base_composition(...)` — per-base A/C/G/T stacked composition bars
+    computed directly from BAM pileup or precomputed arrays.
+  - `.add_transcripts(...)` — GENCODE/IGV-style multi-isoform transcript models
+    with full-height CDS, half-height UTR, and directional intron arrows
+    (accepts transcript dicts or GTF/GFF3 paths).
+- Three new gallery figures (`gallery_gwas_multiomics.png`,
+  `gallery_base_composition.png`, `gallery_theme_dark.png`) showcasing the new
+  track types and themes.
+
 ## [0.1.1] - 2026-12-30
 
 ### Added
@@ -160,6 +186,7 @@ First public release.
   and the `--insert-length` / `--read-length` CLI modes); the insert-size statistic
   remains available via `igvplot.summary`.
 
+[0.1.2]: https://github.com/y9c/igvplot/releases/tag/v0.1.2
 [0.1.1]: https://github.com/y9c/igvplot/releases/tag/v0.1.1
 [0.1.0]: https://github.com/y9c/igvplot/releases/tag/v0.1.0
 [0.0.1]: https://github.com/y9c/igvplot/releases/tag/v0.0.1

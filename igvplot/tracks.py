@@ -1,0 +1,763 @@
+"""Additional publication-grade genomic track primitives.
+
+Implements six high-value visualisations that share igvplot's coordinate system
+and :class:`~igvplot.theme.Theme` styling:
+
+1. :func:`draw_ideogram_track` — chromosome ideogram with Giemsa bands & locus box
+2. :func:`draw_heatmap_track` — multi-row genomic signal heatmap (ATAC/ChIP/scRNA)
+3. :func:`draw_lollipop_track` — stem-and-head mutation/modification needle plot
+4. :func:`draw_manhattan_track` — LocusZoom-style regional association scatter
+5. :func:`draw_base_composition_track` — per-base A/C/G/T stacked composition bars
+6. :func:`draw_transcripts_track` — classic CDS/UTR/intron-arrow isoform structure
+"""
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import matplotlib.collections as mcollections
+import matplotlib.colors as mcolors
+import matplotlib.patches as mpatches
+import matplotlib.patheffects as mpatheffects
+import numpy as np
+
+from .plot import _fs, _range_badge, _tlabel
+from .reads import BASE_COLORS
+from .region import Region
+from .theme import Theme, get_theme
+
+__all__ = [
+    "draw_ideogram_track",
+    "draw_heatmap_track",
+    "draw_lollipop_track",
+    "draw_manhattan_track",
+    "draw_base_composition_track",
+    "draw_transcripts_track",
+]
+
+
+def _human_bp(n: float) -> str:
+    n = float(n)
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f} Mb"
+    if n >= 1000:
+        return f"{n / 1000:.1f} kb"
+    return f"{int(round(n))} bp"
+
+
+# --------------------------------------------------------------------------- #
+# 1. Chromosome Ideogram (non-shared x-axis showing full chromosome context)
+# --------------------------------------------------------------------------- #
+_STAIN_ALPHA = {
+    "gneg": 0.0,
+    "gpos25": 0.25,
+    "gpos50": 0.50,
+    "gpos75": 0.72,
+    "gpos100": 0.92,
+    "acen": 0.85,
+    "gvar": 0.45,
+    "stalk": 0.35,
+}
+
+
+def draw_ideogram_track(
+    ax,
+    region: Region,
+    chrom_length: Optional[int] = None,
+    bands: Optional[Sequence[Tuple[int, int, str]]] = None,
+    centromere: Optional[Tuple[int, int]] = None,
+    ylabel: Optional[str] = None,
+    show_coords: bool = True,
+    theme: Optional[Theme] = None,
+) -> None:
+    """Draw a chromosome ideogram with G-bands, centromere pinch, and a red
+    viewport box marking ``region``."""
+    t = get_theme(theme)
+    clen = int(chrom_length) if chrom_length is not None else max(region.end * 2, region.end + 1000)
+    clen = max(clen, region.end, 1)
+
+    if centromere is None:
+        c0 = int(clen * 0.36)
+        c1 = int(clen * 0.41)
+    else:
+        c0, c1 = int(centromere[0]), int(centromere[1])
+
+    # Default rhythmic Giemsa-like bands when no cytoBand table is supplied
+    if bands is None:
+        stains = [
+            "gneg", "gpos50", "gneg", "gpos75", "gneg", "gpos25",
+            "acen",
+            "gneg", "gpos100", "gneg", "gpos50", "gneg", "gpos75", "gneg", "gpos25", "gneg",
+        ]
+        edges = np.linspace(0, clen, len(stains) + 1)
+        bands = [(int(edges[i]), int(edges[i + 1]), stains[i]) for i in range(len(stains))]
+
+    h = 0.42
+    # Two arms (p-arm and q-arm) with rounded ends and centromere pinch
+    p_box = mpatches.FancyBboxPatch(
+        (0, -h),
+        max(c0, 1),
+        2 * h,
+        boxstyle=f"round,pad=0,rounding_size={h * 0.85}",
+        facecolor=t.ideogram_band_light,
+        edgecolor=t.ideogram_border,
+        linewidth=0.9,
+        zorder=2,
+    )
+    q_box = mpatches.FancyBboxPatch(
+        (c1, -h),
+        max(clen - c1, 1),
+        2 * h,
+        boxstyle=f"round,pad=0,rounding_size={h * 0.85}",
+        facecolor=t.ideogram_band_light,
+        edgecolor=t.ideogram_border,
+        linewidth=0.9,
+        zorder=2,
+    )
+    ax.add_patch(p_box)
+    ax.add_patch(q_box)
+
+    # Centromere hourglass connector
+    if c1 > c0:
+        cmid = (c0 + c1) / 2.0
+        cen_poly = mpatches.Polygon(
+            [
+                (c0, -h * 0.85),
+                (cmid, -h * 0.25),
+                (c1, -h * 0.85),
+                (c1, h * 0.85),
+                (cmid, h * 0.25),
+                (c0, h * 0.85),
+            ],
+            closed=True,
+            facecolor=t.ideogram_highlight,
+            edgecolor=t.ideogram_border,
+            linewidth=0.6,
+            alpha=0.55,
+            zorder=3,
+        )
+        ax.add_patch(cen_poly)
+
+    # G-bands clipped to their respective arm
+    dark_rgba = mcolors.to_rgba(t.ideogram_band_dark)
+    for bs, be, stain in bands:
+        alpha = _STAIN_ALPHA.get(str(stain).lower(), 0.35)
+        if alpha <= 0 or be <= bs or str(stain).lower() == "acen":
+            continue
+        if be <= c0:
+            clip_patch = p_box
+        elif bs >= c1:
+            clip_patch = q_box
+        else:
+            continue
+        rect = mpatches.Rectangle(
+            (bs, -h),
+            be - bs,
+            2 * h,
+            facecolor=(dark_rgba[0], dark_rgba[1], dark_rgba[2], alpha),
+            edgecolor="none",
+            zorder=2.5,
+        )
+        rect.set_clip_path(clip_patch)
+        ax.add_patch(rect)
+
+    # Viewport indicator box (minimum visible width so tiny windows stay crisp)
+    min_w = clen * 0.012
+    vis_w = max(region.length, min_w)
+    vis_center = (region.start + region.end) / 2.0
+    vis_left = max(0.0, min(clen - vis_w, vis_center - vis_w / 2.0))
+    ax.add_patch(
+        mpatches.Rectangle(
+            (vis_left, -h * 1.38),
+            vis_w,
+            2 * h * 1.38,
+            facecolor=mcolors.to_rgba(t.ideogram_highlight, 0.20),
+            edgecolor=t.ideogram_highlight,
+            linewidth=1.5,
+            zorder=5,
+        )
+    )
+
+    if show_coords:
+        coord_txt = (
+            f"{region.chrom}:{region.start + 1:,}-{region.end:,}  ({_human_bp(region.length)})"
+        )
+        ax.text(
+            1.0,
+            1.02,
+            coord_txt,
+            transform=ax.transAxes,
+            ha="right",
+            va="bottom",
+            fontsize=_fs(8.2),
+            color=t.text_soft,
+            zorder=6,
+        )
+
+    ax.set_xlim(-clen * 0.01, clen * 1.01)
+    ax.set_ylim(-1.05, 1.05)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for sp in ("top", "right", "bottom", "left"):
+        ax.spines[sp].set_visible(False)
+    _tlabel(ax, ylabel if ylabel is not None else region.chrom, fontsize=9.5)
+
+
+# --------------------------------------------------------------------------- #
+# 2. Multi-row Genomic Signal Heatmap (e.g. multi-sample ATAC/ChIP/scRNA)
+# --------------------------------------------------------------------------- #
+def draw_heatmap_track(
+    ax,
+    matrix,
+    region: Region,
+    row_labels: Optional[Sequence[str]] = None,
+    cmap: str = "viridis",
+    vmin: Optional[float] = None,
+    vmax: Optional[float] = None,
+    ylabel: str = "",
+    interpolation: str = "nearest",
+    show_colorbar: bool = True,
+    theme: Optional[Theme] = None,
+) -> None:
+    """Draw an ``(n_rows, n_bins)`` genomic signal heatmap aligned to ``region``."""
+    t = get_theme(theme)
+    mat = np.asarray(matrix, dtype=float)
+    if mat.ndim != 2 or mat.shape[0] == 0 or mat.shape[1] == 0:
+        raise ValueError(f"add_heatmap expects a non-empty 2-D array, got shape {mat.shape}")
+
+    n_rows = mat.shape[0]
+    lo = float(np.nanmin(mat)) if vmin is None else float(vmin)
+    hi = float(np.nanmax(mat)) if vmax is None else float(vmax)
+    if hi <= lo:
+        hi = lo + 1e-6
+
+    im = ax.imshow(
+        mat,
+        aspect="auto",
+        cmap=cmap,
+        vmin=lo,
+        vmax=hi,
+        interpolation=interpolation,
+        extent=[region.start, region.end, n_rows - 0.5, -0.5],
+        origin="upper",
+        zorder=1,
+    )
+
+    # Subtle horizontal separators between rows
+    if n_rows > 1 and n_rows <= 30:
+        for r in range(n_rows - 1):
+            ax.axhline(r + 0.5, color=t.facecolor, lw=0.6, alpha=0.8, zorder=2)
+
+    if row_labels is not None and len(row_labels) == n_rows:
+        ax.set_yticks(np.arange(n_rows))
+        ax.set_yticklabels(list(row_labels), fontsize=_fs(8.0), color=t.text_soft)
+        ax.tick_params(axis="y", length=0, pad=4)
+    else:
+        ax.set_yticks([])
+
+    if ylabel:
+        _tlabel(ax, ylabel)
+
+    if show_colorbar:
+        # Compact vertical colorbar tucked inside the right margin of the axis
+        cax = ax.inset_axes([1.006, 0.12, 0.010, 0.76])
+        cb = ax.figure.colorbar(im, cax=cax, orientation="vertical")
+        cb.outline.set_edgecolor(t.spine)
+        cb.outline.set_linewidth(0.5)
+        cb.set_ticks([lo, hi])
+        cb.ax.tick_params(labelsize=_fs(7.0), length=2, pad=2, colors=t.text_soft)
+
+
+# --------------------------------------------------------------------------- #
+# 3. Lollipop / Needle Plot (mutations, RNA mods, eQTL effects)
+# --------------------------------------------------------------------------- #
+def _normalise_lollipop_sites(sites, default_color: str) -> List[Tuple[int, float, str, str]]:
+    out: List[Tuple[int, float, str, str]] = []
+    if hasattr(sites, "items"):
+        for pos, val in sites.items():
+            if isinstance(val, (tuple, list)):
+                v = float(val[0])
+                lab = str(val[1]) if len(val) > 1 and val[1] is not None else ""
+                col = str(val[2]) if len(val) > 2 and val[2] is not None else default_color
+            else:
+                v, lab, col = float(val), "", default_color
+            out.append((int(pos), v, lab, col))
+    else:
+        for item in sites:
+            pos = int(item[0])
+            v = float(item[1])
+            lab = str(item[2]) if len(item) > 2 and item[2] is not None else ""
+            col = str(item[3]) if len(item) > 3 and item[3] is not None else default_color
+            out.append((pos, v, lab, col))
+    return sorted(out, key=lambda x: x[0])
+
+
+def draw_lollipop_track(
+    ax,
+    sites,
+    region: Region,
+    color: Optional[str] = None,
+    ylabel: str = "score",
+    ymax: Optional[float] = None,
+    ymin: Optional[float] = None,
+    baseline: float = 0.0,
+    size_scale: float = 1.0,
+    show_labels: bool = True,
+    theme: Optional[Theme] = None,
+) -> None:
+    """Draw a stem-and-head lollipop plot for point mutations, modifications,
+    or directional effect sizes."""
+    t = get_theme(theme)
+    default_col = color or t.accent
+    parsed = [
+        item for item in _normalise_lollipop_sites(sites, default_col)
+        if region.overlaps(item[0], item[0] + 1)
+    ]
+
+    ax.axhline(baseline, color=t.spine, lw=0.9, zorder=1)
+    if not parsed:
+        ax.set_xlim(region.start, region.end)
+        ax.set_ylim(baseline - 0.1, baseline + 1.0)
+        ax.set_yticks([])
+        _tlabel(ax, ylabel)
+        return
+
+    vals = [v for _, v, _, _ in parsed]
+    max_abs = max((abs(v - baseline) for v in vals), default=1.0) or 1.0
+    data_lo = min(min(vals), baseline)
+    data_hi = max(max(vals), baseline)
+    lo = float(ymin) if ymin is not None else (data_lo - 0.22 * max_abs if data_lo < baseline else baseline)
+    hi = float(ymax) if ymax is not None else (data_hi + 0.28 * max_abs if data_hi > baseline else baseline + 0.2)
+    if hi <= lo:
+        hi = lo + 1.0
+
+    # Batch stems via LineCollection
+    stems = [[(pos + 0.5, baseline), (pos + 0.5, v)] for pos, v, _, _ in parsed]
+    stem_colors = [c for _, _, _, c in parsed]
+    ax.add_collection(
+        mcollections.LineCollection(stems, colors=stem_colors, linewidths=1.5, alpha=0.85, zorder=2)
+    )
+
+    xs = np.array([pos + 0.5 for pos, _, _, _ in parsed], dtype=float)
+    ys = np.array(vals, dtype=float)
+    sizes = np.array(
+        [(36.0 + 55.0 * (abs(v - baseline) / max_abs)) * size_scale for v in vals],
+        dtype=float,
+    )
+    ax.scatter(
+        xs,
+        ys,
+        s=sizes,
+        c=stem_colors,
+        edgecolors=t.facecolor,
+        linewidths=1.0,
+        zorder=4,
+    )
+
+    if show_labels:
+        pad = (hi - lo) * 0.06
+        for pos, v, lab, col in parsed:
+            if not lab:
+                continue
+            above = v >= baseline
+            ax.text(
+                pos + 0.5,
+                v + pad if above else v - pad,
+                lab,
+                ha="center",
+                va="bottom" if above else "top",
+                fontsize=_fs(7.8),
+                color=col,
+                weight="bold",
+                path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground=t.halo)],
+                zorder=5,
+            )
+
+    ax.set_xlim(region.start, region.end)
+    ax.set_ylim(lo, hi)
+    ax.set_yticks([])
+    _range_badge(ax, min(data_lo, baseline), max(data_hi, baseline))
+    _tlabel(ax, ylabel)
+
+
+# --------------------------------------------------------------------------- #
+# 4. Regional Association / Manhattan (LocusZoom-style) Track
+# --------------------------------------------------------------------------- #
+_LD_BINS = (
+    (0.8, "#e5484d"),  # r^2 >= 0.8 (strong LD)
+    (0.6, "#f39c12"),  # 0.6 - 0.8
+    (0.4, "#2a9d8f"),  # 0.4 - 0.6
+    (0.2, "#60a5fa"),  # 0.2 - 0.4
+    (0.0, "#94a3b8"),  # < 0.2
+)
+
+
+def _ld_color(r2: float) -> str:
+    for cut, col in _LD_BINS:
+        if r2 >= cut:
+            return col
+    return _LD_BINS[-1][1]
+
+
+def draw_manhattan_track(
+    ax,
+    positions: Sequence[int],
+    values: Sequence[float],
+    region: Region,
+    is_pvalue: bool = False,
+    ld: Optional[Sequence[float]] = None,
+    threshold: Optional[float] = None,
+    lead_pos: Optional[int] = None,
+    lead_label: Optional[str] = None,
+    color: Optional[str] = None,
+    ylabel: str = "-log10(P)",
+    ymax: Optional[float] = None,
+    theme: Optional[Theme] = None,
+) -> None:
+    """Draw a LocusZoom-style regional association scatter track."""
+    t = get_theme(theme)
+    pos_arr = np.asarray(positions, dtype=float)
+    val_arr = np.asarray(values, dtype=float)
+    if pos_arr.shape != val_arr.shape:
+        raise ValueError("positions and values must have the same length")
+    if is_pvalue:
+        val_arr = -np.log10(np.clip(val_arr, 1e-300, 1.0))
+
+    mask = (pos_arr >= region.start) & (pos_arr < region.end) & np.isfinite(val_arr)
+    px = pos_arr[mask] + 0.5
+    py = val_arr[mask]
+    ld_arr = np.asarray(ld, dtype=float)[mask] if ld is not None else None
+
+    if px.size == 0:
+        ax.set_xlim(region.start, region.end)
+        ax.set_ylim(0, 1.0)
+        ax.set_yticks([])
+        _tlabel(ax, ylabel)
+        return
+
+    if ld_arr is not None:
+        colors = [_ld_color(float(r2)) for r2 in ld_arr]
+    else:
+        colors = [color or t.coverage] * px.size
+
+    # Identify lead variant (explicit or highest y)
+    if lead_pos is not None:
+        lead_idx = int(np.argmin(np.abs((px - 0.5) - float(lead_pos))))
+    else:
+        lead_idx = int(np.argmax(py))
+
+    # Non-lead points
+    non_lead = np.arange(px.size) != lead_idx
+    if non_lead.any():
+        ax.scatter(
+            px[non_lead],
+            py[non_lead],
+            s=24,
+            c=[colors[i] for i in range(px.size) if non_lead[i]],
+            edgecolors=t.facecolor,
+            linewidths=0.45,
+            alpha=0.9,
+            zorder=3,
+        )
+
+    # Lead SNP diamond marker
+    lead_color = "#7c3aed" if ld_arr is not None else (t.accent)
+    ax.scatter(
+        [px[lead_idx]],
+        [py[lead_idx]],
+        s=68,
+        marker="D",
+        c=[lead_color],
+        edgecolors=t.facecolor,
+        linewidths=0.9,
+        zorder=5,
+    )
+    if lead_label:
+        ax.text(
+            px[lead_idx],
+            py[lead_idx] + max(float(py.max()), 1.0) * 0.07,
+            lead_label,
+            ha="center",
+            va="bottom",
+            fontsize=_fs(8.0),
+            color=lead_color,
+            weight="bold",
+            path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground=t.halo)],
+            zorder=6,
+        )
+
+    if threshold is not None:
+        ax.axhline(
+            float(threshold),
+            color=t.accent,
+            ls=(0, (3, 2)),
+            lw=0.9,
+            alpha=0.75,
+            zorder=2,
+        )
+
+    # Compact LD legend when LD colouring is active
+    if ld_arr is not None:
+        ld_handles = [
+            mpatches.Patch(facecolor=col, edgecolor="none", label=f"≥{cut:.1f}" if cut > 0 else "<0.2")
+            for cut, col in _LD_BINS
+        ]
+        leg = ax.legend(
+            handles=ld_handles,
+            title="LD r²",
+            title_fontsize=_fs(7.0),
+            fontsize=_fs(7.0),
+            loc="upper right",
+            ncol=len(ld_handles),
+            frameon=True,
+            facecolor=t.badge_bg,
+            edgecolor=t.spine,
+            framealpha=0.88,
+            handlelength=0.8,
+            handletextpad=0.3,
+            columnspacing=0.6,
+        )
+        leg.get_frame().set_linewidth(0.5)
+        leg.get_title().set_color(t.text_soft)
+
+    top = float(ymax) if ymax is not None else max(float(py.max()), float(threshold or 0.0), 1.0) * 1.18
+    ax.set_xlim(region.start, region.end)
+    ax.set_ylim(0.0, top)
+    ax.set_yticks([])
+    _range_badge(ax, 0.0, top)
+    _tlabel(ax, ylabel)
+
+
+# --------------------------------------------------------------------------- #
+# 5. Per-base A/C/G/T Stacked Composition Track
+# --------------------------------------------------------------------------- #
+def draw_base_composition_track(
+    ax,
+    counts: np.ndarray,
+    region: Region,
+    base_colors: Optional[Dict[str, str]] = None,
+    ylabel: str = "bases",
+    normalize: bool = True,
+    min_depth: int = 1,
+    show_legend: bool = True,
+    theme: Optional[Theme] = None,
+) -> None:
+    """Draw a stacked per-base A/C/G/T composition bar track.
+
+    ``counts`` has shape ``(region.length, 4)`` for columns ``[A, C, G, T]``.
+    """
+    t = get_theme(theme)
+    bcolors = base_colors or BASE_COLORS
+    arr = np.asarray(counts, dtype=float)
+    if arr.ndim != 2 or arr.shape != (region.length, 4):
+        raise ValueError(
+            f"counts must have shape ({region.length}, 4) for [A, C, G, T], got {arr.shape}"
+        )
+
+    totals = arr.sum(axis=1)
+    valid = totals >= max(1, int(min_depth))
+    heights = np.zeros_like(arr)
+    if normalize:
+        np.divide(arr, totals[:, None], out=heights, where=valid[:, None])
+    else:
+        heights[valid] = arr[valid]
+
+    x = np.arange(region.start, region.end, dtype=float)
+    bottom = np.zeros(region.length, dtype=float)
+    bases = ("A", "C", "G", "T")
+    for col_i, base in enumerate(bases):
+        h = heights[:, col_i]
+        nz = h > 0
+        if nz.any():
+            ax.bar(
+                x[nz],
+                h[nz],
+                width=1.0,
+                bottom=bottom[nz],
+                align="edge",
+                color=bcolors.get(base, "#9e9e9e"),
+                edgecolor="none",
+                zorder=2,
+            )
+            bottom += h
+
+    top = 1.0 if normalize else max(float(totals.max()) if totals.size else 1.0, 1.0)
+    ax.set_xlim(region.start, region.end)
+    ax.set_ylim(0.0, top * 1.04)
+    ax.set_yticks([])
+    _range_badge(ax, 0.0, top)
+    _tlabel(ax, ylabel)
+
+    if show_legend:
+        handles = [
+            mpatches.Patch(facecolor=bcolors[b], edgecolor="none", label=b)
+            for b in bases
+        ]
+        leg = ax.legend(
+            handles=handles,
+            loc="upper right",
+            ncol=4,
+            fontsize=_fs(7.2),
+            frameon=True,
+            facecolor=t.badge_bg,
+            edgecolor=t.spine,
+            framealpha=0.88,
+            handlelength=0.8,
+            handletextpad=0.3,
+            columnspacing=0.6,
+        )
+        leg.get_frame().set_linewidth(0.5)
+
+
+# --------------------------------------------------------------------------- #
+# 6. Classic Transcript Isoform Track (CDS + half-height UTR + intron arrows)
+# --------------------------------------------------------------------------- #
+def draw_transcripts_track(
+    ax,
+    transcripts: Sequence[dict],
+    region: Region,
+    cds_color: Optional[str] = None,
+    utr_color: Optional[str] = None,
+    intron_color: Optional[str] = None,
+    ylabel: str = "isoforms",
+    show_labels: bool = True,
+    theme: Optional[Theme] = None,
+) -> int:
+    """Draw GENCODE/IGV-style multi-isoform transcript models.
+
+    Each item in ``transcripts`` is a dict with:
+    - ``name``: str
+    - ``strand``: ``1`` (``'+'``), ``-1`` (``'-'``), or ``0``
+    - ``exons``: list of ``(start, end)`` 0-based half-open tuples
+    - ``cds`` (optional): ``(cds_start, cds_end)`` 0-based half-open span
+    - ``color`` (optional): per-transcript CDS colour override
+    """
+    t = get_theme(theme)
+    c_cds = cds_color or t.transcript_cds
+    c_utr = utr_color or t.transcript_utr
+    c_int = intron_color or t.transcript_intron
+
+    visible = []
+    for tx in transcripts:
+        exons = sorted((int(s), int(e)) for s, e in tx.get("exons", []) if int(e) > int(s))
+        if not exons:
+            continue
+        tx_start, tx_end = exons[0][0], exons[-1][1]
+        if not region.overlaps(tx_start, tx_end):
+            continue
+        visible.append((tx, exons, tx_start, tx_end))
+
+    if not visible:
+        ax.set_xlim(region.start, region.end)
+        ax.set_ylim(-0.5, 0.5)
+        ax.set_yticks([])
+        _tlabel(ax, ylabel)
+        return 0
+
+    cds_patches: List[mpatches.Rectangle] = []
+    cds_colors: List[str] = []
+    utr_patches: List[mpatches.Rectangle] = []
+    intron_segs: List[List[Tuple[float, float]]] = []
+    arrow_fwd_x, arrow_fwd_y = [], []
+    arrow_rev_x, arrow_rev_y = [], []
+
+    cds_half = 0.28
+    utr_half = 0.14
+    arrow_spacing = max(region.length / 18.0, 8.0)
+
+    for row, (tx, exons, tx_start, tx_end) in enumerate(visible):
+        strand_raw = tx.get("strand", 1)
+        strand = 1 if strand_raw in (1, "+", "forward") else (-1 if strand_raw in (-1, "-", "reverse") else 0)
+        tx_cds_col = tx.get("color") or c_cds
+        cds_span = tx.get("cds")
+
+        # Intron backbone + directional chevrons across introns
+        vis_s = max(tx_start, region.start)
+        vis_e = min(tx_end, region.end)
+        intron_segs.append([(vis_s, row), (vis_e, row)])
+
+        for (_, e1), (s2, _) in zip(exons, exons[1:]):
+            is_ = max(e1, region.start)
+            ie_ = min(s2, region.end)
+            if ie_ - is_ >= arrow_spacing * 0.5 and strand != 0:
+                n_arr = max(1, int((ie_ - is_) / arrow_spacing))
+                xs_arr = np.linspace(is_, ie_, n_arr + 2)[1:-1]
+                if strand > 0:
+                    arrow_fwd_x.extend(xs_arr.tolist())
+                    arrow_fwd_y.extend([row] * len(xs_arr))
+                else:
+                    arrow_rev_x.extend(xs_arr.tolist())
+                    arrow_rev_y.extend([row] * len(xs_arr))
+
+        # Exons split into CDS (full height) and UTR (half height)
+        for es, ee in exons:
+            cs = max(es, region.start)
+            ce = min(ee, region.end)
+            if ce <= cs:
+                continue
+            if cds_span is None:
+                cds_patches.append(mpatches.Rectangle((cs, row - cds_half), ce - cs, 2 * cds_half))
+                cds_colors.append(tx_cds_col)
+            else:
+                cds_s, cds_e = int(cds_span[0]), int(cds_span[1])
+                # Left UTR
+                if cs < cds_s:
+                    u_end = min(ce, cds_s)
+                    if u_end > cs:
+                        utr_patches.append(
+                            mpatches.Rectangle((cs, row - utr_half), u_end - cs, 2 * utr_half)
+                        )
+                # CDS overlap
+                ov_s, ov_e = max(cs, cds_s), min(ce, cds_e)
+                if ov_e > ov_s:
+                    cds_patches.append(
+                        mpatches.Rectangle((ov_s, row - cds_half), ov_e - ov_s, 2 * cds_half)
+                    )
+                    cds_colors.append(tx_cds_col)
+                # Right UTR
+                if ce > cds_e:
+                    u_start = max(cs, cds_e)
+                    if ce > u_start:
+                        utr_patches.append(
+                            mpatches.Rectangle((u_start, row - utr_half), ce - u_start, 2 * utr_half)
+                        )
+
+        if show_labels and tx.get("name"):
+            ax.text(
+                vis_s,
+                row - cds_half - 0.08,
+                str(tx["name"]),
+                ha="left",
+                va="bottom",
+                fontsize=_fs(7.8),
+                color=t.text,
+                path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground=t.halo)],
+                zorder=5,
+            )
+
+    if intron_segs:
+        ax.add_collection(
+            mcollections.LineCollection(intron_segs, colors=c_int, linewidths=1.1, zorder=1)
+        )
+    if arrow_fwd_x:
+        ax.plot(arrow_fwd_x, arrow_fwd_y, ls="none", marker=">", ms=3.5, color=c_int, zorder=2)
+    if arrow_rev_x:
+        ax.plot(arrow_rev_x, arrow_rev_y, ls="none", marker="<", ms=3.5, color=c_int, zorder=2)
+    if utr_patches:
+        ax.add_collection(
+            mcollections.PatchCollection(
+                utr_patches, facecolor=c_utr, edgecolor=t.facecolor, linewidth=0.35, zorder=3
+            )
+        )
+    if cds_patches:
+        ax.add_collection(
+            mcollections.PatchCollection(
+                cds_patches, facecolors=cds_colors, edgecolor=t.facecolor, linewidth=0.35, zorder=4
+            )
+        )
+
+    n_rows = len(visible)
+    ax.set_xlim(region.start, region.end)
+    ax.set_ylim(n_rows - 0.4, -0.75)  # row 0 on top with headroom for labels
+    ax.set_yticks([])
+    _tlabel(ax, ylabel)
+    return n_rows

@@ -23,7 +23,6 @@ from .theme import (
     COVERAGE,
     COVERAGE_MISMATCH,
     DELETION,
-    GROUP_DIVIDER,
     INSERTION,
     PAIR_ORIENTATION_COLORS,
     REF_BASE,
@@ -34,7 +33,7 @@ from .theme import (
     STRAND_FORWARD,
     STRAND_REVERSE,
     STRAND_UNKNOWN,
-    TEXT_SOFT,
+    get_theme,
 )
 
 __all__ = [
@@ -94,13 +93,14 @@ def _fs(size):
 
 def _tlabel(ax, text: str, fontsize: float = 10.5) -> None:
     """Modern horizontal track label (pyGenomeTracks-style), left of the axis."""
+    t = get_theme()
     ax.set_ylabel(
         text,
         rotation=0,
         ha="right",
         va="center",
         fontsize=_fs(fontsize),
-        color=TEXT_SOFT,
+        color=t.text_soft,
     )
 
 
@@ -120,6 +120,7 @@ def _format_scale_val(val: float) -> str:
 def _range_badge(ax, lo: float, hi: float, suffix: str = "") -> None:
     """Draw a minimal IGV-style data-range badge (e.g. ``[0 - 42]``) in the
     upper-left corner of a quantitative track."""
+    t = get_theme()
     text = f"[{_format_scale_val(lo)} - {_format_scale_val(hi)}{suffix}]"
     ax.text(
         0.006,
@@ -129,12 +130,12 @@ def _range_badge(ax, lo: float, hi: float, suffix: str = "") -> None:
         ha="left",
         va="top",
         fontsize=_fs(7.5),
-        color=TEXT_SOFT,
+        color=t.text_soft,
         bbox=dict(
             boxstyle="round,pad=0.12,rounding_size=0.25",
-            facecolor="white",
+            facecolor=t.badge_bg,
             edgecolor="none",
-            alpha=0.72,
+            alpha=0.78,
         ),
         zorder=8,
     )
@@ -991,11 +992,12 @@ def draw_read_track(
             )
         )
     if body_patches:
+        t = get_theme()
         ax.add_collection(
             mcollections.PatchCollection(
                 body_patches,
                 facecolors=body_facecolors,
-                edgecolor="white",
+                edgecolor=t.read_edge,
                 linewidth=0.25,
                 alpha=body_alpha,
                 zorder=2,
@@ -1105,12 +1107,13 @@ def draw_read_track(
             ((min(rs), max(rs), g) for g, rs in group_rows.items() if rs),
             key=lambda item: item[0],
         )
+        t = get_theme()
         trans_y = ax.get_yaxis_transform()
         for gi, (rmin, rmax, glabel) in enumerate(spans):
             if gi > 0:
                 ax.axhline(
                     rmin - 0.5,
-                    color=GROUP_DIVIDER,
+                    color=t.group_divider,
                     ls=(0, (3, 2)),
                     lw=0.8,
                     alpha=0.9,
@@ -1126,13 +1129,13 @@ def draw_read_track(
                     ha="left",
                     va="top",
                     fontsize=_fs(7.2),
-                    color=TEXT_SOFT,
+                    color=t.text_soft,
                     bbox=dict(
                         boxstyle="round,pad=0.12,rounding_size=0.25",
-                        facecolor="white",
-                        edgecolor=SPINE,
+                        facecolor=t.badge_bg,
+                        edgecolor=t.spine,
                         linewidth=0.5,
-                        alpha=0.85,
+                        alpha=0.88,
                     ),
                     zorder=7,
                 )
@@ -1324,7 +1327,7 @@ def draw_sashimi_track(
             fontsize=_fs(label_fontsize),
             color=arc_color,
             weight="bold",
-            path_effects=[mpatheffects.withStroke(linewidth=2.2, foreground="white")],
+            path_effects=[mpatheffects.withStroke(linewidth=2.2, foreground=get_theme().halo)],
             zorder=3,
         )
 
@@ -1395,7 +1398,7 @@ def draw_sashimi_overlay_track(
                 fontsize=_fs(label_fontsize - 2),
                 color=color,
                 weight="bold",
-                path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground="white")],
+                path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground=get_theme().halo)],
                 zorder=3 + si,
             )
         # sample label on the left of its band
@@ -1459,7 +1462,7 @@ def draw_interaction_arc(
             fontsize=_fs(label_fontsize - 2),
             color=color,
             weight="bold",
-            path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground="white")],
+            path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground=get_theme().halo)],
             zorder=3,
         )
 
@@ -1500,7 +1503,7 @@ def draw_base_mod_track(
             fontsize=_fs(max(8.0, label_fontsize - 1.0)),
             color=color,
             weight="bold",
-            path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground="white")],
+            path_effects=[mpatheffects.withStroke(linewidth=2.0, foreground=get_theme().halo)],
             zorder=5,
         )
     ax.set_xlim(region.start, region.end)
@@ -1594,7 +1597,7 @@ def draw_sites(
             color=lcolor,
             transform=trans,
             clip_on=False,
-            path_effects=[mpatheffects.withStroke(linewidth=2.2, foreground="white")],
+            path_effects=[mpatheffects.withStroke(linewidth=2.2, foreground=get_theme().halo)],
             zorder=7,
         )
 
