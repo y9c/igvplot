@@ -35,8 +35,8 @@
   "conserved": "#3f3f46",
   "accelerated": "#dc2626",
   "heatmap_cmap": "Greys",
-  "font_family": ["DejaVu Sans", "Helvetica Neue", "Helvetica", "Arial"],
-  "spine_width": 0.75,
+  "font_family": ["Arial", "Helvetica", "Helvetica Neue", "DejaVu Sans"],
+  "spine_width": 0.6,
   "categorical": [
     "#27272a",
     "#dc2626",

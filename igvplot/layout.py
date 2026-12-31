@@ -36,15 +36,15 @@ def _human_bp(n: float) -> str:
 class LayoutConfig:
     """Tunable figure geometry & chrome configuration for :class:`GenomeView`."""
 
-    left: float = 0.105
+    left: float = 0.115
     right: float = 0.99
-    right_with_cbar: float = 0.95
-    bottom: float = 0.085
+    right_with_cbar: float = 0.945
+    bottom: float = 0.10
     top: float = 0.96
-    top_with_sites: float = 0.905
+    top_with_sites: float = 0.895
     top_with_legend: float = 0.91
-    top_with_title: float = 0.86
-    track_spacing: float = 0.13
+    top_with_title: float = 0.855
+    track_spacing: float = 0.14
     ruler_nbins: int = 8
     show_grid: bool = False
     show_coord_header: bool = False

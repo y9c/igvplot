@@ -57,7 +57,7 @@ HIGH = "#ffe0a3"
 HIGH2 = "#a8d8c8"
 
 
-def save(view, name, dpi=120):
+def save(view, name, dpi=220):
     out = os.path.join(HERE, name)
     view.savefig(out, dpi=dpi)
     return out
@@ -77,9 +77,9 @@ def hero():
         color_by="strand",
         show_sequence=True,
         min_feature_length=3,
-        figsize=(15, 9),
+        figsize=(7.2, 4.4),
     )
-    save(view, "gallery_hero.png", dpi=120)
+    save(view, "gallery_hero.png")
 def base_level():
     """Zoomed base-resolution: every read base + colour-coded reference row."""
     view = igvplot.plot_view(
@@ -91,9 +91,9 @@ def base_level():
         show_sequence=True,
         color_by="strand",
         max_reads=70,
-        figsize=(15, 7),
+        figsize=(7.2, 3.6),
     )
-    save(view, "gallery_base_level.png", dpi=130)
+    save(view, "gallery_base_level.png")
 
 
 def color_pair():
@@ -108,9 +108,9 @@ def color_pair():
         view_as_pairs=True,
         show_soft_clips=True,
         min_feature_length=3,
-        figsize=(13, 6),
+        figsize=(7.2, 3.6),
     )
-    save(view, "gallery_color_pair.png", dpi=120)
+    save(view, "gallery_color_pair.png")
 
 
 def color_readgroup():
@@ -122,9 +122,9 @@ def color_readgroup():
         color_by="readgroup",
         group_by="readgroup",
         min_feature_length=3,
-        figsize=(13, 6),
+        figsize=(7.2, 3.6),
     )
-    save(view, "gallery_color_readgroup.png", dpi=120)
+    save(view, "gallery_color_readgroup.png")
 
 
 def color_mapq():
@@ -135,9 +135,9 @@ def color_mapq():
         color_by="mapq",
         colormap="Blues",
         group_by="strand",
-        figsize=(13, 6),
+        figsize=(7.2, 3.6),
     )
-    save(view, "gallery_color_mapq.png", dpi=120)
+    save(view, "gallery_color_mapq.png")
 
 
 def basemod():
@@ -153,19 +153,19 @@ def basemod():
         GenomeView(
             region="chrM6A:150-1150",
             reference=M6A_REF,
-            figsize=(17, 9),
+            figsize=(7.2, 4.4),
             title="m6A GLORI — A→G / T→C conversion (negative method)",
         )
-        .add_conversion_fraction(M6A_BAM, reference=M6A_REF, label="A→G / T→C conversion")
+        .add_conversion_fraction(M6A_BAM, reference=M6A_REF, label="A→G / T→C")
         .add_reads(M6A_BAM, reference=M6A_REF, color_by="strand", group_by="strand",
-                   max_reads=120, show_all_bases=False, base_fontsize=7.5, weight=6.5,
+                   max_reads=120, show_all_bases=False, base_fontsize=5.5, weight=6.5,
                    link_mates=True, view_as_pairs=True, sample_seed=7,
                    mismatch_colors={"A>G": "#e63946", "T>C": "#e63946"})  # red = converted
         .add_features(M6A_GB, min_feature_length=3)
         .add_sequence(M6A_REF)
         .add_sites(M6A_SITES)
     )
-    save(view, "gallery_basemod.png", dpi=130)
+    save(view, "gallery_basemod.png")
 
 
 def basemod_zoom():
@@ -180,30 +180,30 @@ def basemod_zoom():
         GenomeView(
             region="chrM6A:350-550",
             reference=M6A_REF,
-            figsize=(15, 6),
+            figsize=(7.2, 3.6),
             title="Zoom — A→G conversions & splice junction (chrM6A:350-550)",
         )
         .add_reads(M6A_BAM, reference=M6A_REF, color_by="strand", group_by="strand",
-                   max_reads=45, show_all_bases=True, base_fontsize=8.0, weight=5.5,
+                   max_reads=45, show_all_bases=True, base_fontsize=5.5, weight=5.5,
                    link_mates=True, view_as_pairs=True, sample_seed=7,
                    mismatch_colors={"A>G": "#e63946", "T>C": "#e63946"})
         .add_features(M6A_GB, min_feature_length=3)
         .add_sequence(M6A_REF)
         .add_sites({350: "m6A", 550: "m6A"})
     )
-    save(view, "gallery_basemod_zoom.png", dpi=130)
+    save(view, "gallery_basemod_zoom.png")
 
 
 def overlay():
     """Multi-sample coverage overlay + shaded highlight regions."""
-    view = GenomeView(region=HERO_REGION, reference=REF, figsize=(13, 6))
+    view = GenomeView(region=HERO_REGION, reference=REF, figsize=(7.2, 3.6))
     view.add_coverage_overlay(
         [(BAM, "#4C86C6", "replicate A"), (BAM, "#E8883A", "replicate B")]
     )
     view.add_highlight_regions([(6960, 6990, HIGH, 0.35), (7040, 7070, HIGH2, 0.35)])
     view.add_reads(BAM, reference=REF, color_by="strand", max_reads=80)
     view.add_features(GB, min_feature_length=3)
-    save(view, "gallery_overlay.png", dpi=120)
+    save(view, "gallery_overlay.png")
 
 
 def hic():
@@ -230,20 +230,20 @@ def hic():
                 mat[i, j] = decay * (8.0 * same) + rng.uniform(0, 0.4)
         return mat
 
-    gv = GenomeView(region=HERO_REGION, figsize=(15, 9), dpi=120)
+    gv = GenomeView(region=HERO_REGION, figsize=(7.2, 4.6), dpi=220)
     gv.add_scale_bar(window_bp=100)
     gv.add_hic(make_hic(region), cmap="Reds")
     gv.add_tads([7060, 7160])
     gv.add_features(GB, min_feature_length=3)
     gv.add_coverage(BAM, reference=REF)
     gv.add_reads(BAM, reference=REF, color_by="readgroup", group_by="pairOrientation")
-    save(gv, "gallery_hic.png", dpi=120)
+    save(gv, "gallery_hic.png")
 
 
 def compare():
     """Multi-sample comparison: strand coverage + sashimi overlay + reads overlay."""
     view = (
-        GenomeView(region=HERO_REGION, reference=REF, figsize=(15, 9))
+        GenomeView(region=HERO_REGION, reference=REF, figsize=(7.2, 4.4))
         .add_coverage_strands(BAM, weight=1.6)
         .add_sashimi_overlay([(BAM, "#e63946", "isoform1"), (BAM, "#457b9d", "isoform2")], weight=1.6)
         .add_reads_overlay(
@@ -253,7 +253,7 @@ def compare():
         )
         .add_features(GB, min_feature_length=3)
     )
-    save(view, "gallery_compare.png", dpi=120)
+    save(view, "gallery_compare.png")
 
 
 def new_tracks():
@@ -261,7 +261,7 @@ def new_tracks():
     region = Region.from_any(HERO_REGION)
     n = region.length
     gv = (
-        GenomeView(region=HERO_REGION, reference=REF, figsize=(15, 10))
+        GenomeView(region=HERO_REGION, reference=REF, figsize=(7.2, 4.8))
         .add_gc(window=60, weight=0.9)
         .add_signal((np.sin(np.linspace(0, 6, n)) * 0.5 + 0.5) * 9, ylabel="motif score", color="#9b5de5", weight=1.0)
         .add_arc([(6930, 7060, 3.0), (6970, 7140, 2.0), (7060, 7200, 1.0)], label="loop", weight=1.8)
@@ -270,7 +270,7 @@ def new_tracks():
         .add_reads(BAM, reference=REF, color_by="readgroup", group_by="pairOrientation", max_reads=40)
         .add_features(GB, min_feature_length=3)
     )
-    save(gv, "gallery_tracks.png", dpi=120)
+    save(gv, "gallery_tracks.png")
 
 
 def epi():
@@ -279,7 +279,7 @@ def epi():
     M5C_REF = os.path.join(REPO, "data", "m5c", "m5c_genome.fa")
     M5C_GB = os.path.join(REPO, "data", "m5c", "m5c_annotation.gb")
     gv = (
-        GenomeView(region="chrM5C:120-380", reference=M5C_REF, figsize=(15, 9))
+        GenomeView(region="chrM5C:120-380", reference=M5C_REF, figsize=(7.2, 4.2))
         .add_mod_fraction(
             {150: (1, "m5C", 0.90), 250: (1, "m5C", 0.75), 350: (1, "m5C", 0.60)},
             label="m5C %",
@@ -289,7 +289,7 @@ def epi():
         .add_features(M5C_GB, min_feature_length=3)
         .add_sites({150: "m5C", 250: "m5C", 350: "m5C"})
     )
-    save(gv, "gallery_epigenetics.png", dpi=120)
+    save(gv, "gallery_epigenetics.png")
 
 
 def variants():
@@ -306,10 +306,10 @@ def variants():
         show_all_bases=False,
         basemod={7000: (1, "m6A"), 7010: (-1, "m5C")},
         min_feature_length=3,
-        figsize=(13, 6),
+        figsize=(7.2, 3.8),
     )
     view.set_title(f"chrTest:7001 C>T    VAF={vaf:.2f} ({alt}/{depth})")
-    save(view, "gallery_variants.png", dpi=120)
+    save(view, "gallery_variants.png")
 
 
 def gwas_multiomics():
@@ -373,9 +373,9 @@ def gwas_multiomics():
             region=HERO_REGION,
             reference=REF,
             theme="nature",
-            panel_label="A",
+            panel_label="a",
             show_grid=True,
-            figsize=(15, 11),
+            figsize=(7.2, 5.2),
             title="Multi-omics & GWAS Regional Locus View",
         )
         .add_ideogram(chrom_length=20000)
@@ -402,7 +402,7 @@ def gwas_multiomics():
         .add_heatmap(mat, row_labels=cell_types, weight=2.2)
         .add_transcripts(transcripts, weight=1.5)
     )
-    save(gv, "gallery_gwas_multiomics.png", dpi=130)
+    save(gv, "gallery_gwas_multiomics.png")
 
 
 def base_composition():
@@ -411,7 +411,7 @@ def base_composition():
         GenomeView(
             region="chrTest:6,988-7,038",
             reference=REF,
-            figsize=(15, 7.5),
+            figsize=(7.2, 3.8),
             title="Per-base A/C/G/T Allele Composition & Pileup",
         )
         .add_base_composition(BAM, ylabel="ACGT %", weight=1.5)
@@ -419,7 +419,7 @@ def base_composition():
         .add_sequence(REF)
         .add_sites({7000: "C>A", 7010: "A>G", 7020: "Δ3bp"})
     )
-    save(gv, "gallery_base_composition.png", dpi=130)
+    save(gv, "gallery_base_composition.png")
 
 
 def theme_dark():
@@ -445,7 +445,7 @@ def theme_dark():
             region=HERO_REGION,
             reference=REF,
             theme="dark",
-            figsize=(15, 9),
+            figsize=(7.2, 4.5),
             title="igvplot — Dark Theme (theme='dark')",
         )
         .add_ideogram(chrom_length=20000)
@@ -464,7 +464,7 @@ def theme_dark():
         .add_sequence(REF)
         .add_sites({7000: "C>A", 7010: "A>G", 7020: "Δ3bp"})
     )
-    save(gv, "gallery_theme_dark.png", dpi=130)
+    save(gv, "gallery_theme_dark.png")
 
 
 def cancer_epigenome():
@@ -529,9 +529,9 @@ def cancer_epigenome():
             region=HERO_REGION,
             reference=REF,
             theme="editorial",
-            panel_label="B",
+            panel_label="b",
             show_grid=True,
-            figsize=(15, 11),
+            figsize=(7.2, 5.2),
             title="Tumor vs Normal — CNV, DNA Methylation, Conservation & Elements",
         )
         .add_ideogram(chrom_length=20000)
@@ -553,12 +553,12 @@ def cancer_epigenome():
         .add_domains(domains, ylabel="cCREs", weight=1.0)
         .add_transcripts(transcripts, weight=1.3)
     )
-    save(gv, "gallery_cancer_epigenome.png", dpi=130)
+    save(gv, "gallery_cancer_epigenome.png")
 
 
 def multipanel():
     """Side-by-side multi-panel figure composed via igvplot.compose():
-    Panel A (CNV + BAF LOH + Differential coverage) vs Panel B (Reads + Splicing)."""
+    Panel a (CNV + BAF LOH + Differential coverage) vs Panel b (Reads + Splicing)."""
     rng = np.random.default_rng(31)
     region = Region.from_any(HERO_REGION)
     t_ed = igvplot.get_theme("editorial")
@@ -591,9 +591,9 @@ def multipanel():
         .add_reads(BAM, reference=REF, color_by="strand", max_reads=65, sample_seed=7, weight=3.2)
         .add_transcripts(tx, weight=1.2)
     )
-    mp = igvplot.compose([v1, v2], ncols=2, figsize=(18, 7.2), theme="editorial", panel_labels=True)
+    mp = igvplot.compose([v1, v2], ncols=2, figsize=(9.6, 4.2), theme="editorial", panel_labels=["a", "b"])
     out = os.path.join(HERE, "gallery_multipanel.png")
-    mp.savefig(out, dpi=120)
+    mp.savefig(out, dpi=220)
 
 
 # Canonical registry of every gallery figure embedded in README.md.

@@ -4,6 +4,22 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.8] - 2026-12-31
+
+### Changed
+- **1:1 Nature physical journal dimensions**: updated default `figsize` to
+  `(7.2, 4.4)` inches (exact 183 mm Nature double-column width) at `dpi=200`
+  (and `4.8 * ncols` for `MultiPanel.compose`) so exported SVG/PDF figures drop
+  directly into manuscripts at 100% scale without resizing.
+- **Arial-first font stack**: reordered all theme JSONs and `Theme` defaults to
+  `["Arial", "Helvetica", "Helvetica Neue", "DejaVu Sans"]`.
+- **Nature 5–7 pt regular typography**: calibrated all labels to 5.5–7.0 pt
+  regular weight (`normal`), reserving bold strictly for panel letters
+  (`a`, `b`, `9.0 pt`), figure titles (`8.5 pt`), and lead-SNP callouts;
+  proportionally tuned spine/contour lineweights and marker sizes to 1:1 print
+  scale, and lowered `_style_gene_patches` minimum `mutation_scale` to `0.35`
+  for crisp multi-level gene tracks on compact heights.
+
 ## [0.1.7] - 2026-12-31
 
 ### Changed

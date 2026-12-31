@@ -96,8 +96,8 @@ def _style_gene_labels(ax) -> None:
     for txt in ax.texts:
         txt.set_bbox(None)
         txt.set_color(t.text)
-        txt.set_fontsize(_fs(9.6))
-        txt.set_fontweight("bold")
+        txt.set_fontsize(_fs(6.2))
+        txt.set_fontweight("normal")
 
 
 def _style_gene_patches(ax, levels: int = 1) -> None:
@@ -107,7 +107,7 @@ def _style_gene_patches(ax, levels: int = 1) -> None:
 
     h_in = ax.get_position().height * ax.figure.get_figheight()
     fill = 0.44 / max(1, levels)
-    ms = max(1.0, fill * h_in * 72.0 / 14.0)
+    ms = max(0.35, fill * h_in * 72.0 / 14.0)
     t = get_theme()
     bg_r, bg_g, bg_b = _mcolors.to_rgb(t.facecolor)
     is_dark = (0.299 * bg_r + 0.587 * bg_g + 0.114 * bg_b) < 0.45
@@ -119,7 +119,7 @@ def _style_gene_patches(ax, levels: int = 1) -> None:
                 rgb = fc[:3]
                 p.set_facecolor((rgb[0], rgb[1], rgb[2], fill_alpha))
                 p.set_edgecolor(_shade_color(rgb, 0.88 if not is_dark else 1.15))
-            p.set_linewidth(1.1)
+            p.set_linewidth(0.75)
             p.set_mutation_scale(ms)
         except (AttributeError, TypeError, ValueError):
             pass
@@ -152,8 +152,8 @@ class GenomeView:
     def __init__(
         self,
         region: Union[Region, str, tuple],
-        figsize: Tuple[float, float] = (14, 7),
-        dpi: int = 120,
+        figsize: Tuple[float, float] = (7.2, 4.4),
+        dpi: int = 200,
         reference: Optional[str] = None,
         title: Optional[str] = None,
         theme: Optional[Union[str, Theme]] = None,
@@ -1298,7 +1298,7 @@ class GenomeView:
             _range_badge(ax, 0.0, top)
             if len(samples) > 1:
                 leg = ax.legend(
-                    fontsize=_fs(8.5),
+                    fontsize=_fs(6.0),
                     frameon=True,
                     facecolor=t.badge_bg,
                     edgecolor=t.spine,
@@ -1404,7 +1404,7 @@ class GenomeView:
                 handles = [mpatches.Patch(facecolor=c, edgecolor="none", label=lab) for _, c, lab in samples]
                 leg = ax.legend(
                     handles=handles,
-                    fontsize=_fs(8.5),
+                    fontsize=_fs(6.0),
                     frameon=True,
                     facecolor=t.badge_bg,
                     edgecolor=t.spine,
@@ -1952,7 +1952,7 @@ class GenomeView:
         keep_duplicates: bool = False,
         keep_secondary: bool = False,
         paint_base_letters: bool = True,
-        base_fontsize: float = 11.0,
+        base_fontsize: float = 6.5,
         color_by: str = "strand",
         colormap: str = "viridis",
         link_mates: bool = False,
@@ -2271,13 +2271,13 @@ class GenomeView:
                 fmt = mticker.FuncFormatter(lambda x, p: f"{int(round(x)) + 1:,}")
                 bottom.xaxis.set_major_formatter(fmt)
                 bottom.tick_params(
-                    axis="x", which="major", bottom=True, labelbottom=True, length=4.2, width=0.9, colors=theme.tick
+                    axis="x", which="major", bottom=True, labelbottom=True, length=3.2, width=0.65, colors=theme.tick
                 )
                 bottom.tick_params(
-                    axis="x", which="minor", bottom=True, labelbottom=False, length=2.2, width=0.6, colors=theme.spine
+                    axis="x", which="minor", bottom=True, labelbottom=False, length=1.6, width=0.45, colors=theme.spine
                 )
                 bottom.set_xlabel(
-                    f"{region.chrom} position (1-based)", fontsize=_fs(12.0), weight="bold", color=theme.text_soft, labelpad=6
+                    f"{region.chrom} position (1-based)", fontsize=_fs(7.0), color=theme.text_soft, labelpad=4
                 )
             else:
                 bottom.tick_params(axis="x", which="both", bottom=False, labelbottom=False, length=0)
@@ -2304,7 +2304,7 @@ class GenomeView:
                     loc="lower right",
                     bbox_to_anchor=(right_edge, top + 0.012),
                     frameon=False,
-                    fontsize=_fs(9.8),
+                    fontsize=_fs(6.2),
                     labelcolor=theme.text_soft,
                     handlelength=1.1,
                     handleheight=0.75,
@@ -2319,7 +2319,7 @@ class GenomeView:
                     loc="lower right",
                     bbox_to_anchor=(1.0, 1.04),
                     frameon=False,
-                    fontsize=_fs(9.2),
+                    fontsize=_fs(6.0),
                     labelcolor=theme.text_soft,
                     handlelength=1.0,
                     handleheight=0.7,
@@ -2340,7 +2340,7 @@ class GenomeView:
             cb.outline.set_edgecolor(theme.spine)
             cb.outline.set_linewidth(0.6)
             cb.set_ticks([vmin, vmax])
-            cb.ax.tick_params(labelsize=_fs(7.5), length=2, pad=1.5, colors=theme.text_soft)
+            cb.ax.tick_params(labelsize=_fs(5.5), length=1.8, pad=1.5, colors=theme.text_soft)
             cax.text(
                 -0.06,
                 0.5,
@@ -2348,14 +2348,14 @@ class GenomeView:
                 transform=cax.transAxes,
                 ha="right",
                 va="center",
-                fontsize=_fs(8.0),
+                fontsize=_fs(6.0),
                 color=theme.text_soft,
             )
         if self._title:
             if hasattr(fig, "suptitle"):
                 fig.suptitle(
                     self._title,
-                    fontsize=_fs(16.5),
+                    fontsize=_fs(8.5),
                     weight="bold",
                     y=lay.title_y,
                     color=theme.text,
@@ -2367,7 +2367,7 @@ class GenomeView:
                 str(self.panel_label),
                 ha="left",
                 va="top",
-                fontsize=_fs(18.5),
+                fontsize=_fs(9.0),
                 weight="bold",
                 color=theme.text,
             )
@@ -2381,7 +2381,7 @@ class GenomeView:
                 coord_txt,
                 ha="left",
                 va="bottom",
-                fontsize=_fs(10.0),
+                fontsize=_fs(6.2),
                 color=theme.text_soft,
             )
         return fig

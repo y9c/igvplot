@@ -37,7 +37,7 @@ class MultiPanel:
         self.views = list(views)
         self.ncols = max(1, min(int(ncols), len(self.views)))
         self.nrows = (len(self.views) + self.ncols - 1) // self.ncols
-        self.figsize = figsize or (9.0 * self.ncols, 6.2 * self.nrows)
+        self.figsize = figsize or (4.8 * self.ncols, 3.6 * self.nrows)
         self.dpi = dpi
         self.title = title
         self.theme: Optional[Theme] = get_theme(theme) if theme is not None else None
@@ -78,7 +78,7 @@ class MultiPanel:
             for sf in flat[len(self.views) :]:
                 sf.set_facecolor(active_theme.facecolor)
             if self.title:
-                fig.suptitle(self.title, fontsize=_fs(17.0), y=0.995, color=active_theme.text)
+                fig.suptitle(self.title, fontsize=_fs(9.0), weight="bold", y=0.995, color=active_theme.text)
             return fig
         finally:
             set_theme(prev_theme)

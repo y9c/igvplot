@@ -216,7 +216,7 @@ def draw_ideogram_track(
             transform=ax.transAxes,
             ha="right",
             va="bottom",
-            fontsize=_fs(9.5),
+            fontsize=_fs(6.0),
             color=t.text_soft,
             zorder=6,
         )
@@ -227,7 +227,7 @@ def draw_ideogram_track(
     ax.set_yticks([])
     for sp in ("top", "right", "bottom", "left"):
         ax.spines[sp].set_visible(False)
-    _tlabel(ax, ylabel if ylabel is not None else region.chrom, fontsize=11.0)
+    _tlabel(ax, ylabel if ylabel is not None else region.chrom, fontsize=7.0)
 
 
 # --------------------------------------------------------------------------- #
@@ -290,8 +290,8 @@ def draw_heatmap_track(
 
     if row_labels is not None and len(row_labels) == n_rows:
         ax.set_yticks(np.arange(n_rows))
-        ax.set_yticklabels(list(row_labels), fontsize=_fs(9.4), color=t.text)
-        ax.tick_params(axis="y", length=0, pad=5)
+        ax.set_yticklabels(list(row_labels), fontsize=_fs(6.0), color=t.text)
+        ax.tick_params(axis="y", length=0, pad=4)
     else:
         ax.set_yticks([])
 
@@ -300,13 +300,13 @@ def draw_heatmap_track(
 
     if show_colorbar:
         # Compact vertical colorbar tucked inside the right margin of the axis
-        cax = ax.inset_axes([1.008, 0.12, 0.011, 0.76])
+        cax = ax.inset_axes([1.008, 0.12, 0.012, 0.76])
         cb = ax.figure.colorbar(im, cax=cax, orientation="vertical")
         cb.outline.set_edgecolor(t.spine)
-        cb.outline.set_linewidth(0.5)
+        cb.outline.set_linewidth(0.45)
         cb.set_ticks([lo, hi])
         cb.set_ticklabels([_format_scale_val(lo), _format_scale_val(hi)])
-        cb.ax.tick_params(labelsize=_fs(8.4), length=2, pad=2, colors=t.text_soft)
+        cb.ax.tick_params(labelsize=_fs(5.5), length=1.8, pad=1.5, colors=t.text_soft)
 
 
 # --------------------------------------------------------------------------- #
@@ -376,13 +376,13 @@ def draw_lollipop_track(
     stems = [[(pos + 0.5, baseline), (pos + 0.5, v)] for pos, v, _, _ in parsed]
     stem_colors = [c for _, _, _, c in parsed]
     ax.add_collection(
-        mcollections.LineCollection(stems, colors=stem_colors, linewidths=1.5, alpha=0.85, zorder=2)
+        mcollections.LineCollection(stems, colors=stem_colors, linewidths=1.0, alpha=0.85, zorder=2)
     )
 
     xs = np.array([pos + 0.5 for pos, _, _, _ in parsed], dtype=float)
     ys = np.array(vals, dtype=float)
     sizes = np.array(
-        [(36.0 + 55.0 * (abs(v - baseline) / max_abs)) * size_scale for v in vals],
+        [(14.0 + 26.0 * (abs(v - baseline) / max_abs)) * size_scale for v in vals],
         dtype=float,
     )
     ax.scatter(
@@ -391,14 +391,14 @@ def draw_lollipop_track(
         s=sizes,
         c=stem_colors,
         edgecolors=t.facecolor,
-        linewidths=1.0,
+        linewidths=0.7,
         zorder=4,
     )
 
     if show_labels:
         # Smart collision-aware label placement: stagger nearby labels vertically
         # with a delicate leader line and expand y-headroom automatically.
-        lbl_fs = _fs(9.4)
+        lbl_fs = _fs(6.0)
         span_y = hi - lo
         pad = span_y * 0.075
         tier_step = span_y * 0.19
@@ -442,7 +442,6 @@ def draw_lollipop_track(
                 va="bottom" if above else "top",
                 fontsize=lbl_fs,
                 color=col,
-                weight="bold",
                 path_effects=halo_pe,
                 zorder=5,
             )
@@ -529,10 +528,10 @@ def draw_manhattan_track(
         ax.scatter(
             px[non_lead],
             py[non_lead],
-            s=28,
+            s=14,
             c=[colors[i] for i in range(px.size) if non_lead[i]],
             edgecolors=t.facecolor,
-            linewidths=0.5,
+            linewidths=0.4,
             alpha=0.88,
             zorder=3,
         )
@@ -542,7 +541,7 @@ def draw_manhattan_track(
     ax.scatter(
         [px[lead_idx]],
         [py[lead_idx]],
-        s=155,
+        s=80,
         marker="D",
         c=[mcolors.to_rgba(lead_color, 0.18)],
         edgecolors="none",
@@ -551,24 +550,24 @@ def draw_manhattan_track(
     ax.scatter(
         [px[lead_idx]],
         [py[lead_idx]],
-        s=76,
+        s=36,
         marker="D",
         c=[lead_color],
         edgecolors=t.facecolor,
-        linewidths=1.1,
+        linewidths=0.8,
         zorder=5,
     )
     if lead_label:
         ax.text(
             px[lead_idx],
-            py[lead_idx] + max(float(py.max()), 1.0) * 0.07,
+            py[lead_idx] + max(float(py.max()), 1.0) * 0.08,
             lead_label,
             ha="center",
             va="bottom",
-            fontsize=_fs(9.8),
+            fontsize=_fs(6.5),
             color=lead_color,
             weight="bold",
-            path_effects=[mpatheffects.withStroke(linewidth=2.4, foreground=t.halo)],
+            path_effects=[mpatheffects.withStroke(linewidth=1.8, foreground=t.halo)],
             zorder=6,
         )
 
@@ -577,7 +576,7 @@ def draw_manhattan_track(
             float(threshold),
             color=t.accent,
             ls=(0, (3, 2)),
-            lw=0.85,
+            lw=0.7,
             alpha=0.65,
             zorder=2,
         )
@@ -591,8 +590,8 @@ def draw_manhattan_track(
         leg = ax.legend(
             handles=ld_handles,
             title="LD r²",
-            title_fontsize=_fs(8.4),
-            fontsize=_fs(8.4),
+            title_fontsize=_fs(5.5),
+            fontsize=_fs(5.5),
             loc="upper right",
             ncol=len(ld_handles),
             frameon=True,
@@ -689,7 +688,7 @@ def draw_base_composition_track(
             handles=handles,
             loc="upper right",
             ncol=4,
-            fontsize=_fs(8.6),
+            fontsize=_fs(5.8),
             frameon=True,
             facecolor=t.badge_bg,
             edgecolor=t.spine,
@@ -824,31 +823,30 @@ def draw_transcripts_track(
                 str(tx["name"]),
                 ha="left",
                 va="bottom",
-                fontsize=_fs(9.4),
-                weight="bold",
+                fontsize=_fs(6.2),
                 color=t.text,
-                path_effects=[mpatheffects.withStroke(linewidth=2.2, foreground=t.halo)],
+                path_effects=[mpatheffects.withStroke(linewidth=1.8, foreground=t.halo)],
                 zorder=5,
             )
 
     if intron_segs:
         ax.add_collection(
-            mcollections.LineCollection(intron_segs, colors=c_int, linewidths=1.0, zorder=1)
+            mcollections.LineCollection(intron_segs, colors=c_int, linewidths=0.75, zorder=1)
         )
     if arrow_fwd_x:
-        ax.plot(arrow_fwd_x, arrow_fwd_y, ls="none", marker=">", ms=3.2, color=c_int, zorder=2)
+        ax.plot(arrow_fwd_x, arrow_fwd_y, ls="none", marker=">", ms=2.2, color=c_int, zorder=2)
     if arrow_rev_x:
-        ax.plot(arrow_rev_x, arrow_rev_y, ls="none", marker="<", ms=3.2, color=c_int, zorder=2)
+        ax.plot(arrow_rev_x, arrow_rev_y, ls="none", marker="<", ms=2.2, color=c_int, zorder=2)
     if utr_patches:
         ax.add_collection(
             mcollections.PatchCollection(
-                utr_patches, facecolors=utr_colors, edgecolor=t.facecolor, linewidth=0.35, zorder=3
+                utr_patches, facecolors=utr_colors, edgecolor=t.facecolor, linewidth=0.3, zorder=3
             )
         )
     if cds_patches:
         ax.add_collection(
             mcollections.PatchCollection(
-                cds_patches, facecolors=cds_colors, edgecolors=cds_edges, linewidth=0.7, zorder=4
+                cds_patches, facecolors=cds_colors, edgecolors=cds_edges, linewidth=0.5, zorder=4
             )
         )
 
@@ -924,9 +922,9 @@ def draw_methylation_track(
 
         if show_points:
             if pc is not None and pc.max() > 0:
-                sizes = 10.0 + 32.0 * (pc / max(float(pc.max()), 1.0))
+                sizes = 6.0 + 16.0 * (pc / max(float(pc.max()), 1.0))
             else:
-                sizes = 16.0
+                sizes = 9.0
             ax.scatter(
                 px,
                 py,
@@ -945,7 +943,7 @@ def draw_methylation_track(
                     grid[valid],
                     ys[valid],
                     color=col,
-                    lw=4.4,
+                    lw=2.8,
                     alpha=0.14,
                     zorder=3.5,
                 )
@@ -953,7 +951,7 @@ def draw_methylation_track(
                     grid[valid],
                     ys[valid],
                     color=col,
-                    lw=1.85,
+                    lw=1.25,
                     label=lab,
                     zorder=4,
                 )
@@ -984,7 +982,7 @@ def draw_methylation_track(
         leg = ax.legend(
             loc="upper right",
             ncol=min(len(series), 4),
-            fontsize=_fs(9.0),
+            fontsize=_fs(6.0),
             frameon=True,
             facecolor=t.badge_bg,
             edgecolor=t.spine,
@@ -1033,7 +1031,7 @@ def draw_cnv_track(
                 c_gain if v >= gain_threshold else (c_loss if v <= loss_threshold else c_neut)
                 for v in py
             ]
-            ax.scatter(px, py, s=11, c=cols, alpha=0.28, edgecolors="none", zorder=2)
+            ax.scatter(px, py, s=6, c=cols, alpha=0.28, edgecolors="none", zorder=2)
             all_vals.extend([float(py.min()), float(py.max())])
 
     ax.axhline(0.0, color=t.spine, ls=(0, (3, 2)), lw=0.9, zorder=1)
@@ -1067,13 +1065,13 @@ def draw_cnv_track(
     if glow_lines:
         ax.add_collection(
             mcollections.LineCollection(
-                glow_lines, colors=glow_cols, linewidths=5.8, alpha=0.16, capstyle="butt", zorder=3.5
+                glow_lines, colors=glow_cols, linewidths=3.6, alpha=0.15, capstyle="butt", zorder=3.5
             )
         )
     if seg_lines:
         ax.add_collection(
             mcollections.LineCollection(
-                seg_lines, colors=seg_cols, linewidths=2.5, capstyle="butt", zorder=4
+                seg_lines, colors=seg_cols, linewidths=1.7, capstyle="butt", zorder=4
             )
         )
 
@@ -1208,8 +1206,8 @@ def draw_domains_track(
     )
 
     half_h = 0.30
-    lbl_fs = _fs(9.2)
-    halo_pe = [mpatheffects.withStroke(linewidth=2.2, foreground=t.halo)]
+    lbl_fs = _fs(6.0)
+    halo_pe = [mpatheffects.withStroke(linewidth=1.8, foreground=t.halo)]
     has_top_external = False
     boxes: List[mpatches.FancyBboxPatch] = []
     box_fcs: List = []
@@ -1240,7 +1238,6 @@ def draw_domains_track(
                     va="center",
                     fontsize=lbl_fs,
                     color=ink,
-                    weight="bold",
                     zorder=5,
                     clip_on=True,
                 )
@@ -1255,7 +1252,6 @@ def draw_domains_track(
                     va="bottom",
                     fontsize=lbl_fs,
                     color=ink,
-                    weight="bold",
                     path_effects=halo_pe,
                     zorder=6,
                     clip_on=False,
@@ -1263,7 +1259,7 @@ def draw_domains_track(
     if boxes:
         ax.add_collection(
             mcollections.PatchCollection(
-                boxes, facecolors=box_fcs, edgecolors=box_ecs, linewidths=1.2, zorder=3
+                boxes, facecolors=box_fcs, edgecolors=box_ecs, linewidths=0.85, zorder=3
             )
         )
 
@@ -1311,11 +1307,11 @@ def draw_baf_track(
         ax.scatter(
             px,
             py,
-            s=18,
+            s=10,
             c=cols,
             alpha=0.82,
             edgecolors=t.facecolor,
-            linewidths=0.35,
+            linewidths=0.3,
             zorder=3,
         )
 
@@ -1376,7 +1372,7 @@ def draw_coverage_diff_track(
             handles=handles,
             loc="upper right",
             ncol=2,
-            fontsize=_fs(8.8),
+            fontsize=_fs(6.0),
             frameon=True,
             facecolor=t.badge_bg,
             edgecolor=t.spine,

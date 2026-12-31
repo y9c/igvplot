@@ -144,8 +144,8 @@ class Theme:
     conserved: str = TEAL
     accelerated: str = "#d87a61"
     heatmap_cmap: str = "PuBuGn"
-    font_family: Tuple[str, ...] = ("DejaVu Sans", "Helvetica Neue", "Helvetica", "Arial")
-    spine_width: float = 0.85
+    font_family: Tuple[str, ...] = ("Arial", "Helvetica", "Helvetica Neue", "DejaVu Sans")
+    spine_width: float = 0.65
     categorical: Tuple[str, ...] = tuple(CATEGORICAL)
 
     @property
@@ -288,8 +288,8 @@ def apply_theme(theme: Optional[Union[str, Path, Theme]] = None) -> Theme:
             "text.color": t.text,
             "xtick.color": t.tick,
             "ytick.color": t.tick,
-            "xtick.labelsize": 10.5,
-            "ytick.labelsize": 9.5,
+            "xtick.labelsize": 6.5,
+            "ytick.labelsize": 6.0,
             "axes.spines.top": False,
             "axes.spines.right": False,
             "legend.frameon": False,

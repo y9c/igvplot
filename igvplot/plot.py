@@ -65,7 +65,7 @@ COLOR_SCHEMES = {
 # All rendered text is sized relative to this design base, so a single
 # ``set_font_size(12)`` (or ``--fontSize 12``) scales *every* track's fonts
 # proportionally instead of editing each draw call.
-_BASE_DESIGN_FONT = 8.0
+_BASE_DESIGN_FONT = 7.0
 _FONT_SCALE = 1.0
 
 
@@ -109,7 +109,7 @@ def _fs(size):
     return size * _FONT_SCALE
 
 
-def _tlabel(ax, text: str, fontsize: float = 11.2) -> None:
+def _tlabel(ax, text: str, fontsize: float = 7.0) -> None:
     """Modern horizontal track label (pyGenomeTracks-style), left of the axis."""
     t = get_theme()
     ax.set_ylabel(
@@ -118,9 +118,8 @@ def _tlabel(ax, text: str, fontsize: float = 11.2) -> None:
         ha="right",
         va="center",
         fontsize=_fs(fontsize),
-        weight="bold",
         color=t.text,
-        labelpad=10,
+        labelpad=7,
     )
 
 
@@ -149,13 +148,13 @@ def _range_badge(ax, lo: float, hi: float, suffix: str = "") -> None:
         transform=ax.transAxes,
         ha="left",
         va="top",
-        fontsize=_fs(8.6),
+        fontsize=_fs(5.5),
         color=t.text_soft,
         bbox=dict(
-            boxstyle="round,pad=0.20,rounding_size=0.3",
+            boxstyle="round,pad=0.16,rounding_size=0.3",
             facecolor=t.badge_bg,
             edgecolor=t.spine,
-            linewidth=0.55,
+            linewidth=0.45,
             alpha=0.90,
         ),
         zorder=8,
@@ -768,7 +767,7 @@ def draw_read_track(
     reads: List[Read],
     region: Region,
     paint_base_letters: bool = True,
-    base_fontsize: float = 11.0,
+    base_fontsize: float = 6.5,
     strand_colors: Optional[Dict[str, str]] = None,
     base_colors: Optional[Dict[str, str]] = None,
     mismatch_colors: Optional[Dict[str, str]] = None,
@@ -1135,7 +1134,7 @@ def draw_read_track(
             mcollections.LineCollection(
                 del_segs,
                 colors=deletion_color,
-                linewidths=2.0,
+                linewidths=1.2,
                 zorder=3,
             )
         )
@@ -1145,7 +1144,7 @@ def draw_read_track(
                 highlight_patches,
                 facecolor="none",
                 edgecolor=highlight_color,
-                linewidth=1.8,
+                linewidth=1.1,
                 zorder=5,
             )
         )
@@ -1194,10 +1193,10 @@ def draw_read_track(
             eff_mate_col = mate_color or get_theme().neutral
             ax.add_collection(
                 mcollections.LineCollection(
-                    mate_segs, colors=eff_mate_col, linewidths=0.72, alpha=0.52, zorder=1
+                    mate_segs, colors=eff_mate_col, linewidths=0.55, alpha=0.50, zorder=1
                 )
             )
-            ms = max(2.0, min(3.4, eff_base_fs * 0.36))
+            ms = max(1.6, min(2.6, eff_base_fs * 0.36))
             if left_fwd_x:
                 ax.plot(left_fwd_x, left_fwd_y, ls="none", marker=">", ms=ms, color=eff_mate_col, alpha=0.72, zorder=2)
             if left_rev_x:
@@ -1248,13 +1247,13 @@ def draw_read_track(
                     transform=trans_y,
                     ha="left",
                     va="top",
-                    fontsize=_fs(8.4),
+                    fontsize=_fs(5.5),
                     color=t.text_soft,
                     bbox=dict(
                         boxstyle="round,pad=0.12,rounding_size=0.25",
                         facecolor=t.badge_bg,
                         edgecolor=t.spine,
-                        linewidth=0.5,
+                        linewidth=0.4,
                         alpha=0.88,
                     ),
                     zorder=7,
@@ -1291,8 +1290,8 @@ def draw_coverage_track(
         _gradient_area(ax, x, vals, fill_color, zorder=1)
         edges = np.arange(region.start, region.end + 1, dtype=float)
         y_step = np.append(vals, vals[-1])
-        ax.step(edges, y_step, where="post", color=fill_color, lw=2.8, alpha=0.14, zorder=2)
-        ax.step(edges, y_step, where="post", color=fill_color, lw=1.25, zorder=3)
+        ax.step(edges, y_step, where="post", color=fill_color, lw=2.0, alpha=0.12, zorder=2)
+        ax.step(edges, y_step, where="post", color=fill_color, lw=0.95, zorder=3)
     max_val = float(vals.max()) if n else 0.0
     top = float(ymax) if ymax is not None else max(max_val, 1.0)
     ax.set_ylim(0, max(top, 1e-9))
@@ -1305,7 +1304,7 @@ def draw_coverage_track(
             [0] * len(pos),
             heights,
             color=mismatch_color,
-            lw=1.4,
+            lw=1.0,
             zorder=3,
         )
 
@@ -1320,8 +1319,8 @@ def draw_sequence_track(
     seq: str,
     region: Region,
     base_colors: Optional[Dict[str, str]] = None,
-    base_fontsize: float = 11.0,
-    min_px_per_char: float = 7.5,
+    base_fontsize: float = 6.5,
+    min_px_per_char: float = 6.0,
 ) -> None:
     """Draw the reference nucleotide sequence on its own thin row.
 
@@ -1377,8 +1376,8 @@ def draw_sashimi_track(
     arc_color: Optional[str] = None,
     min_counts: int = 1,
     max_height: float = 1.0,
-    label_fontsize: float = 9.5,
-    thickness: Tuple[float, float] = (1.0, 4.0),
+    label_fontsize: float = 6.0,
+    thickness: Tuple[float, float] = (0.7, 2.4),
     jitter: float = 0.04,
 ) -> float:
     """Draw RNA-seq splice-junction arcs (sashimi plot).
@@ -1456,14 +1455,13 @@ def draw_sashimi_track(
             str(cnt),
             ha="center",
             va="bottom",
-            fontsize=_fs(max(9.2, label_fontsize)),
+            fontsize=_fs(label_fontsize),
             color=arc_color,
-            weight="bold",
             bbox=dict(
-                boxstyle="round,pad=0.18,rounding_size=0.35",
+                boxstyle="round,pad=0.14,rounding_size=0.3",
                 facecolor=t_cur.badge_bg,
-                edgecolor=mcolors.to_rgba(arc_color, 0.38),
-                linewidth=0.6,
+                edgecolor=mcolors.to_rgba(arc_color, 0.35),
+                linewidth=0.45,
                 alpha=0.94,
             ),
             zorder=4,
@@ -1598,7 +1596,7 @@ def draw_interaction_arc(
     color: str = SASHIMI,
     strength: float = 1.0,
     max_height: float = 1.0,
-    label_fontsize: float = 9.5,
+    label_fontsize: float = 6.0,
 ) -> None:
     """Draw a single dome-shaped interaction arc between two positions."""
     s = max(start, region.start)
@@ -1653,14 +1651,13 @@ def draw_interaction_arc(
             f"{strength:.0f}",
             ha="center",
             va="bottom",
-            fontsize=_fs(max(7.6, label_fontsize - 1.6)),
+            fontsize=_fs(label_fontsize),
             color=color,
-            weight="bold",
             bbox=dict(
-                boxstyle="round,pad=0.15,rounding_size=0.35",
+                boxstyle="round,pad=0.13,rounding_size=0.3",
                 facecolor=t_cur.badge_bg,
                 edgecolor=mcolors.to_rgba(color, 0.35),
-                linewidth=0.55,
+                linewidth=0.45,
                 alpha=0.92,
             ),
             zorder=4,
@@ -1671,8 +1668,8 @@ def draw_base_mod_track(
     ax,
     mods: Dict[int, tuple],
     region: Region,
-    label_fontsize: float = 10.5,
-    marker_size: float = 90,
+    label_fontsize: float = 6.0,
+    marker_size: float = 36,
 ) -> None:
     """Draw a strand-aware base-modification track.
 
@@ -1707,9 +1704,8 @@ def draw_base_mod_track(
             label,
             ha="center",
             va="bottom" if is_fwd else "top",
-            fontsize=_fs(max(8.0, label_fontsize - 1.0)),
+            fontsize=_fs(label_fontsize),
             color=color,
-            weight="bold",
             path_effects=halo_pe,
             zorder=5,
         )
@@ -1729,7 +1725,7 @@ def draw_sites(
     sites: Dict[int, str],
     color: Optional[str] = None,
     label_color: Optional[str] = None,
-    label_fontsize: float = 9.5,
+    label_fontsize: float = 6.0,
     site_colors: Optional[Dict[int, str]] = None,
 ) -> None:
     """Draw vertical site markers across all stacked axes, with level-stacking
@@ -1755,16 +1751,16 @@ def draw_sites(
 
     # measured width in data units + generous pill margin so close site pills
     # automatically stack onto clean levels and never overlap
-    eff_site_fs = _fs(max(9.5, label_fontsize))
-    pad_pts = eff_site_fs * 1.25
+    eff_site_fs = _fs(label_fontsize)
+    pad_pts = eff_site_fs * 1.15
 
     def label_width_data(label: str) -> float:
         if renderer is not None:
-            t_tmp = ax.text(0, 0, label, fontsize=eff_site_fs, weight="bold")
+            t_tmp = ax.text(0, 0, label, fontsize=eff_site_fs)
             w_pts = t_tmp.get_window_extent(renderer=renderer).width + pad_pts
             t_tmp.remove()
         else:
-            w_pts = len(str(label)) * eff_site_fs * 0.66 + pad_pts
+            w_pts = len(str(label)) * eff_site_fs * 0.62 + pad_pts
         return w_pts * (x1 - x0) / axwidth_pts
 
     # Position labels in axes-fraction y above the top track so inverted axes
@@ -1815,14 +1811,13 @@ def draw_sites(
             va="bottom",
             fontsize=eff_site_fs,
             color=lcolor,
-            weight="bold",
             transform=trans,
             clip_on=False,
             bbox=dict(
-                boxstyle="round,pad=0.18,rounding_size=0.35",
+                boxstyle="round,pad=0.14,rounding_size=0.3",
                 facecolor=t.badge_bg,
-                edgecolor=mcolors.to_rgba(scolor, 0.38),
-                linewidth=0.6,
+                edgecolor=mcolors.to_rgba(scolor, 0.35),
+                linewidth=0.45,
                 alpha=0.94,
             ),
             zorder=9,
@@ -1834,8 +1829,8 @@ def draw_sites(
                 mcollections.LineCollection(
                     line_segs,
                     colors=line_cols,
-                    linestyles=(0, (2.5, 2.5)),
-                    linewidths=0.85,
+                    linestyles=(0, (2.2, 2.2)),
+                    linewidths=0.65,
                     alpha=0.50,
                     transform=a.get_xaxis_transform(),
                     zorder=0.5,
@@ -1844,10 +1839,10 @@ def draw_sites(
         ax.scatter(
             pin_x,
             pin_y,
-            s=22,
+            s=11,
             c=pin_cols,
             edgecolors=t.facecolor,
-            linewidths=1.0,
+            linewidths=0.75,
             transform=trans,
             clip_on=False,
             zorder=8,

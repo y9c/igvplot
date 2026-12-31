@@ -177,10 +177,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--basemod", default=None, help="BED file of base-modification sites (col4=label, col6=strand)")
     p.add_argument("--sashimi", action="store_true", help="Add an RNA-seq splice-junction (sashimi) track")
     p.add_argument("--sashimi-min-counts", type=int, default=1, help="Minimum junction support for the sashimi track")
-    p.add_argument("--figsize", type=float, nargs=2, default=(14, 8), metavar=("W", "H"), help="Figure size in inches")
-    p.add_argument("--dpi", type=int, default=None, help="Output resolution (default: 150, or config value with --config)")
+    p.add_argument("--figsize", type=float, nargs=2, default=(7.2, 4.4), metavar=("W", "H"), help="Figure size in inches (default: 7.2 x 4.4, Nature double-column width)")
+    p.add_argument("--dpi", type=int, default=None, help="Output resolution (default: 200, or config value with --config)")
     p.add_argument("--font-size", "--fontSize", dest="font_size", type=float, default=None,
-                   help="Globally scale all label fonts (points; 8 = default design size)")
+                   help="Globally scale all label fonts (points; 7 = default Nature design size)")
     p.add_argument("-V", "--version", action="version", version=f"igvplot {__version__}")
     p.add_argument("--coverage-strand", action="store_true", help="Strand-specific (sense/antisense) coverage")
     p.add_argument("--log-coverage", action="store_true", help="Plot log1p-scaled coverage")
