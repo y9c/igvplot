@@ -57,9 +57,32 @@ HIGH = "#ffe0a3"
 HIGH2 = "#a8d8c8"
 
 
-def save(view, name, dpi=220):
+def _optimize_png(path: str, max_width: int = 1320) -> None:
+    """Losslessly/palette-compress a matplotlib PNG for fast web & PyPI loads."""
+    from PIL import Image
+
+    with Image.open(path) as img:
+        im = img.convert("RGBA")
+        if im.width > max_width:
+            new_h = max(1, int(round(im.height * (max_width / im.width))))
+            im = im.resize((max_width, new_h), Image.Resampling.LANCZOS)
+        # Flatten onto the image's own corner background (opaque) for compact
+        # 256-colour indexed PNG without dithering noise on flat vector shapes.
+        bg_px = im.getpixel((0, 0))
+        rgb = Image.new("RGB", im.size, bg_px[:3])
+        rgb.paste(im, mask=im.split()[3])
+        pal = rgb.quantize(
+            colors=256,
+            method=Image.Quantize.FASTOCTREE,
+            dither=Image.Dither.NONE,
+        )
+        pal.save(path, format="PNG", optimize=True, compress_level=9)
+
+
+def save(view, name, dpi=200):
     out = os.path.join(HERE, name)
     view.savefig(out, dpi=dpi)
+    _optimize_png(out)
     return out
 
 
@@ -593,7 +616,8 @@ def multipanel():
     )
     mp = igvplot.compose([v1, v2], ncols=2, figsize=(9.6, 4.2), theme="editorial", panel_labels=["a", "b"])
     out = os.path.join(HERE, "gallery_multipanel.png")
-    mp.savefig(out, dpi=220)
+    mp.savefig(out, dpi=200)
+    _optimize_png(out, max_width=1440)
 
 
 # Canonical registry of every gallery figure embedded in README.md.

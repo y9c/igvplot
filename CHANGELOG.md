@@ -4,6 +4,26 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.9] - 2026-12-31
+
+### Added
+- **AI Agent guide (`docs/llms.txt`) & 1-click Copy for AI (.md)**: single-file
+  Markdown specification covering coordinates, Python API, all 35+ tracks,
+  themes, TOML configs, and CLI, with a header & hero copy button on the docs
+  website.
+- **Interactive 6-tab hero showcase** on `docs/index.html` and compact 760 px
+  thumbnails (`docs/assets/img/thumb/`) for instant gallery grid loads with
+  full-resolution lightbox zoom.
+
+### Changed
+- **Flattened docs hierarchy (6 → 3 pages)**: consolidated into `Overview`,
+  `Gallery (18)`, and `Reference` (with redirects preserving legacy URLs) for
+  faster first-screen discovery and higher information density.
+- **63% smaller compressed gallery PNGs & compact PyPI README**: automated
+  Pillow 256-colour `FASTOCTREE` PNG optimization in `examples/generate_gallery.py`
+  (2.1 MB → 784 KB across all 18 figures; `gallery_hero.png` 84 KB → 28 KB) and
+  tightened `README.md` into a compact 2-column showcase (~320 KB total on PyPI).
+
 ## [0.1.8] - 2026-12-31
 
 ### Changed

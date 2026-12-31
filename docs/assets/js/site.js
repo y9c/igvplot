@@ -145,14 +145,14 @@
     });
   }
 
-  // 7. Image lightbox zoom
+  // 7. Image lightbox zoom (supports thumbnail -> full-res via data-full)
   var lightbox = document.getElementById("lightbox");
   var lightboxImg = document.getElementById("lightbox-img");
   var lightboxCap = document.getElementById("lightbox-caption");
   if (lightbox && lightboxImg) {
     document.querySelectorAll("img[data-zoomable]").forEach(function (img) {
       img.addEventListener("click", function () {
-        lightboxImg.src = img.src;
+        lightboxImg.src = img.getAttribute("data-full") || img.src;
         lightboxImg.alt = img.alt || "";
         if (lightboxCap) lightboxCap.textContent = img.getAttribute("data-caption") || img.alt || "";
         lightbox.hidden = false;
@@ -163,6 +163,75 @@
       if (ev.key === "Escape" && !lightbox.hidden) lightbox.hidden = true;
     });
   }
+
+  // 8. Copy-for-AI (.md) buttons (fetches llms.txt once and copies to clipboard)
+  var llmsCache = null;
+  function copyLlmsMd(btn) {
+    function doCopy(text) {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+      navigator.clipboard.writeText(text).then(function () {
+        var label = btn.querySelector("span");
+        var orig = label ? label.textContent : btn.textContent;
+        btn.classList.add("copied");
+        if (label) label.textContent = "Copied .md";
+        else btn.textContent = "Copied .md";
+        setTimeout(function () {
+          btn.classList.remove("copied");
+          if (label) label.textContent = orig;
+          else btn.textContent = orig;
+        }, 1600);
+      });
+    }
+    if (llmsCache !== null) {
+      doCopy(llmsCache);
+      return;
+    }
+    fetch("llms.txt")
+      .then(function (r) { return r.text(); })
+      .then(function (txt) { llmsCache = txt; doCopy(txt); })
+      .catch(function () {});
+  }
+  document.querySelectorAll("[data-copy-ai]").forEach(function (btn) {
+    btn.addEventListener("click", function () { copyLlmsMd(btn); });
+  });
+
+  // 9. Interactive Hero Showcase switcher
+  var showcaseImg = document.getElementById("showcase-img");
+  var showcaseCap = document.getElementById("showcase-cap");
+  var showcaseFile = document.getElementById("showcase-file");
+  var showcaseTabs = document.querySelectorAll(".showcase-tab");
+  if (showcaseImg && showcaseTabs.length) {
+    showcaseTabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        showcaseTabs.forEach(function (t) {
+          t.classList.toggle("active", t === tab);
+          t.setAttribute("aria-selected", String(t === tab));
+        });
+        var src = tab.getAttribute("data-src");
+        var cap = tab.getAttribute("data-cap") || "";
+        var fname = tab.getAttribute("data-file") || "";
+        showcaseImg.src = src;
+        showcaseImg.setAttribute("data-full", src);
+        showcaseImg.setAttribute("data-caption", cap);
+        if (showcaseCap) showcaseCap.textContent = cap;
+        if (showcaseFile) showcaseFile.textContent = fname;
+      });
+    });
+  }
+
+  // 10. Quick-Start Code Tabs
+  document.querySelectorAll(".code-tabs").forEach(function (bar) {
+    var group = bar.getAttribute("data-group");
+    var tabs = bar.querySelectorAll(".code-tab");
+    var panels = document.querySelectorAll('.code-panel[data-group="' + group + '"]');
+    tabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        var target = tab.getAttribute("data-tab");
+        tabs.forEach(function (t) { t.classList.toggle("active", t === tab); });
+        panels.forEach(function (p) { p.hidden = p.getAttribute("data-tab") !== target; });
+      });
+    });
+  });
 
   // 8. Right TOC scroll-spy
   var tocLinks = Array.from(document.querySelectorAll(".toc-list a"));
