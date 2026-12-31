@@ -164,28 +164,50 @@ def color_mapq():
 
 
 def basemod():
-    """m6A GLORI overview: strand-coloured reads + per-base A→G / T→C conversion.
-
-    GLORI is a *negative* method: the reagent converts every unmodified A→G (and
-    its reverse-strand complement T→C), but an m6A protects its own base so it
-    stays A (or T on the complement). The per-base conversion track therefore
-    dips to ~0% exactly at the m6A sites — the places that keep the reference
-    base. Reads are coloured by strand and the converted bases are shown red.
-    """
+    """Rich 8-track m6A GLORI epitranscriptomics hero figure:
+    ideogram + sashimi + strand coverage + GLORI conversion + m6A lollipop
+    + DRACH motif + paired/spliced reads + opposite-strand genes + sequence."""
+    t_ed = igvplot.get_theme("editorial")
+    m6a_lollipop = {
+        250: (0.92, "92%", t_ed.accent),
+        350: (0.88, "88%", t_ed.accent),
+        550: (0.85, "85%", t_ed.accent),
+        650: (0.90, "90%", t_ed.accent),
+        800: (-0.86, "86%", t_ed.primary),
+        850: (-0.91, "91%", t_ed.primary),
+        1020: (-0.84, "84%", t_ed.primary),
+        1070: (-0.89, "89%", t_ed.primary),
+    }
     view = (
         GenomeView(
             region="chrM6A:150-1150",
             reference=M6A_REF,
-            figsize=(7.2, 4.4),
-            title="m6A GLORI — A→G / T→C conversion (negative method)",
+            figsize=(7.2, 5.8),
+            title="m6A GLORI — Multi-Track Epitranscriptomic Locus View",
         )
-        .add_conversion_fraction(M6A_BAM, reference=M6A_REF, label="A→G / T→C")
-        .add_reads(M6A_BAM, reference=M6A_REF, color_by="strand", group_by="strand",
-                   max_reads=120, show_all_bases=False, base_fontsize=5.5, weight=6.5,
-                   link_mates=True, view_as_pairs=True, sample_seed=7,
-                   mismatch_colors={"A>G": "#e63946", "T>C": "#e63946"})  # red = converted
-        .add_features(M6A_GB, min_feature_length=3)
-        .add_sequence(M6A_REF)
+        .add_ideogram(chrom_length=12000, weight=0.45)
+        .add_blank(weight=0.28)
+        .add_sashimi(M6A_BAM, weight=1.0)
+        .add_coverage_strands(M6A_BAM, ylabel="strand cov", weight=1.1)
+        .add_conversion_fraction(M6A_BAM, reference=M6A_REF, label="A→G / T→C", weight=1.0)
+        .add_lollipop(m6a_lollipop, ylabel="m6A level", weight=1.15)
+        .add_motifs("DRACH", reference=M6A_REF, label="DRACH", weight=0.42)
+        .add_reads(
+            M6A_BAM,
+            reference=M6A_REF,
+            color_by="strand",
+            group_by="strand",
+            max_reads=110,
+            show_all_bases=False,
+            base_fontsize=5.5,
+            weight=4.6,
+            link_mates=True,
+            view_as_pairs=True,
+            sample_seed=7,
+            mismatch_colors={"A>G": "#e04f5f", "T>C": "#e04f5f"},
+        )
+        .add_features(M6A_GB, min_feature_length=3, weight=0.85)
+        .add_sequence(M6A_REF, weight=0.35)
         .add_sites(M6A_SITES)
     )
     save(view, "gallery_basemod.png")

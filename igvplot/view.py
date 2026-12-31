@@ -1342,17 +1342,38 @@ class GenomeView:
             rev, _ = compute_coverage(bam_path, region, reference=eff_ref,
                                       min_mapq=min_mapq, strand="reverse")
             if fwd.size:
-                fwd_step = np.append(fwd, fwd[-1])
-                rev_step = np.append(rev, rev[-1])
-                ax.fill_between(edges, fwd_step, step="post", color=f_col, alpha=0.5, lw=0, zorder=2)
-                ax.step(edges, fwd_step, where="post", color=f_col, lw=1.1, zorder=3)
-                ax.fill_between(edges, -rev_step, step="post", color=r_col, alpha=0.5, lw=0, zorder=2)
-                ax.step(edges, -rev_step, where="post", color=r_col, lw=1.1, zorder=3)
-            ax.axhline(0, color=t.spine, lw=0.8, zorder=1)
-            top = float(ymax) if ymax is not None else max(float(fwd.max()) if fwd.size else 0.0, float(rev.max()) if rev.size else 0.0, 1.0)
-            ax.set_ylim(-top, top)
+                fwd_f = fwd.astype(float)
+                rev_f = rev.astype(float)
+                fwd_step = np.append(fwd_f, fwd_f[-1])
+                rev_step = np.append(rev_f, rev_f[-1])
+                # Airy translucent fills (zero-clipped so empty introns stay clean)
+                ax.fill_between(
+                    edges, 0.0, fwd_step, step="post",
+                    where=(fwd_step > 0), color=f_col, alpha=0.26, lw=0, zorder=2,
+                )
+                ax.fill_between(
+                    edges, 0.0, -rev_step, step="post",
+                    where=(rev_step > 0), color=r_col, alpha=0.26, lw=0, zorder=2,
+                )
+                # Crisp contour only over covered positions (no coloured line over 0-depth)
+                fwd_line = np.where(fwd_step > 0, fwd_step, np.nan)
+                rev_line = np.where(rev_step > 0, -rev_step, np.nan)
+                ax.step(edges, fwd_line, where="post", color=f_col, lw=0.95, zorder=3)
+                ax.step(edges, rev_line, where="post", color=r_col, lw=0.95, zorder=3)
+            ax.axhline(0.0, color=t.spine, lw=0.65, zorder=1.5)
+            top = float(ymax) if ymax is not None else max(
+                float(fwd.max()) if fwd.size else 0.0,
+                float(rev.max()) if rev.size else 0.0,
+                1.0,
+            )
+            ax.set_ylim(-top * 1.18, top * 1.18)
             ax.set_yticks([])
             _range_badge(ax, -top, top)
+            # Subtle right-edge + / - strand indicators
+            ax.text(0.994, 0.88, "+", transform=ax.transAxes, ha="right", va="top",
+                    fontsize=_fs(6.0), color=f_col, zorder=6)
+            ax.text(0.994, 0.12, "−", transform=ax.transAxes, ha="right", va="bottom",
+                    fontsize=_fs(6.0), color=r_col, zorder=6)
             _tlabel(ax, ylabel)
 
         self.tracks.append(Track(weight=weight, kind="coverage_strands", draw=_draw))
@@ -2132,11 +2153,13 @@ class GenomeView:
         def _draw(ax, region):
             ax.set_xlim(region.start, region.end)
             ax.set_yticks([])
-            ax.tick_params(axis="x", which="both", bottom=False, labelbottom=False)
+            ax.set_xticks([])
+            for sp in ("top", "right", "bottom", "left"):
+                ax.spines[sp].set_visible(False)
             if label:
                 _tlabel(ax, label)
 
-        self.tracks.append(Track(weight=weight, kind="spacer", draw=_draw))
+        self.tracks.append(Track(weight=weight, kind="spacer", draw=_draw, shared_x=False))
         return self
 
     def plot(self, fig: Optional[Figure] = None) -> Figure:
@@ -2183,11 +2206,15 @@ class GenomeView:
             resolved_legend.extend(builder())
         will_legend = bool(self._show_legend and resolved_legend)
         will_cbar = bool(self._show_legend and not will_legend and self._continuous_legend)
+        has_sites = bool(self.sites)
+        has_leg = will_legend or will_cbar
         top = lay.resolve_top(
-            has_sites=bool(self.sites),
-            has_legend=will_legend or will_cbar,
+            has_sites=has_sites,
+            has_legend=has_leg,
             has_title=bool(self._title),
         )
+        if has_sites and has_leg:
+            top = min(top, lay.top_with_title - 0.025 if self._title else lay.top_with_sites - 0.03)
         has_heatmap_cbar = any(t.kind == "heatmap" for t in self.tracks)
         right_edge = lay.right_with_cbar if has_heatmap_cbar else lay.right
         gs = GridSpec(
@@ -2298,11 +2325,12 @@ class GenomeView:
                 Patch(facecolor=color, edgecolor="none", label=label)
                 for label, color in deduped
             ]
+            leg_y = top + (0.056 if has_sites else 0.012)
             if not is_subfig:
                 fig.legend(
                     handles=handles,
                     loc="lower right",
-                    bbox_to_anchor=(right_edge, top + 0.012),
+                    bbox_to_anchor=(right_edge, leg_y),
                     frameon=False,
                     fontsize=_fs(6.2),
                     labelcolor=theme.text_soft,

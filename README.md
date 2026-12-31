@@ -25,7 +25,7 @@
 
 </div>
 
-![Default locus view](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_hero.png)
+![m6A GLORI epitranscriptomic view](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_basemod.png)
 
 ## Install
 
@@ -67,9 +67,9 @@ igvplot --config locus.toml -o locus.png --theme dark
 | :---: | :---: |
 | ![GWAS](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_gwas_multiomics.png) | ![Cancer](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_cancer_epigenome.png) |
 
-| m6A GLORI conversion & reads | Multi-panel `compose()` layout |
+| Default locus (sashimi + reads) | Multi-panel `compose()` layout |
 | :---: | :---: |
-| ![GLORI](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_basemod.png) | ![MultiPanel](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_multipanel.png) |
+| ![Hero](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_hero.png) | ![MultiPanel](https://raw.githubusercontent.com/y9c/igvplot/main/examples/gallery_multipanel.png) |
 
 | Dark theme (`theme="dark"`) | Hi-C contact map & TADs |
 | :---: | :---: |

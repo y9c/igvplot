@@ -1,4 +1,4 @@
-# igvplot v0.1.9 — AI Agent Guide
+# igvplot v0.1.10 — AI Agent Guide
 
 > Publication-grade IGV-style genomic visualization in matplotlib.
 > Default 1:1 Nature double-column scale (`figsize=(7.2, 4.4)` inches = 183 mm, `dpi=200`, Arial 5.5–7.0 pt regular, bold only on title / panel letters / lead SNP).

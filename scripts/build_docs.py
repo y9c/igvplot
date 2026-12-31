@@ -82,14 +82,14 @@ GALLERY_META = [
 ]
 
 HERO_TABS = [
+    ("m6A GLORI", "gallery_basemod.png",
+     "GLORI negative-method epitranscriptomics: A→G / T→C conversion ratio + 1-bp mismatch bars showing protected m6A gaps across opposite-strand spliced genes."),
     ("Default Locus", "gallery_hero.png",
      "Sashimi arcs + SnapGene-flat genes + gradient coverage + 301 zero-moire reads + precision 1-based ruler (7.2 in, Arial 5–7 pt)."),
     ("GWAS Multi-Omics", "gallery_gwas_multiomics.png",
      "Ideogram + LocusZoom LD Manhattan + collision-aware lollipops + 6-cell-type heatmap + GENCODE isoforms (theme='nature')."),
     ("Cancer Epigenome", "gallery_cancer_epigenome.png",
      "CNV log2 segments + Tumor vs Normal Gaussian-smoothed CpG β + PhyloP conservation + cCREs + isoforms."),
-    ("m6A GLORI", "gallery_basemod.png",
-     "GLORI negative-method epitranscriptomics: A→G / T→C conversion ratio + 1-bp mismatch bars showing protected m6A gaps."),
     ("Multi-Panel", "gallery_multipanel.png",
      "Side-by-side igvplot.compose([v1, v2], ncols=2) with automatic a/b panel labels, BAF/LOH, and differential coverage."),
     ("Dark Theme", "gallery_theme_dark.png",

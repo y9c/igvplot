@@ -4,6 +4,21 @@ All notable changes to **igvplot** are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.10] - 2026-12-31
+
+### Changed
+- **Polished `add_coverage_strands`**: masked 0-depth introns out of coloured
+  step contours (single clean neutral zero-baseline), added 18% vertical
+  headroom, airy translucent fills, and subtle `+` / `−` right-edge indicators.
+- **Zero-collision legend + site markers**: automatically elevates figure
+  legend above site callout pills when both are present, and sets
+  `add_blank(shared_x=False)` with hidden spines so spacer tracks never steal
+  the site-marker anchor.
+- **Rich 8-track m6A GLORI hero figure**: promoted `gallery_basemod.png`
+  (ideogram + sashimi + strand coverage + GLORI A→G/T→C conversion +
+  directional m6A lollipops + DRACH motif + paired/spliced reads + opposite-strand
+  genes) to the #1 hero showcase on both `README.md` (PyPI) and `docs/index.html`.
+
 ## [0.1.9] - 2026-12-31
 
 ### Added
